@@ -7978,27 +7978,24 @@ return {host:host,open:function(next,id){if(busy||draft||!host.isConnected)retur
   function load(){ ST.loading=true; ST.err=''; render(); api('/api/deferred/statements'+(ST.ym?('?ym='+encodeURIComponent(ST.ym)):'')).then(function(r){ ST.loading=false; if(r.s!==200){ST.err=(r.j&&r.j.error)||'Chargement impossible';ST.data=null;}else{ST.data=r.j;ST.ym=r.j.ym;} render(); }).catch(function(){ ST.loading=false; ST.err='Connexion indisponible. Réessaie.'; render(); }); }
   function card(x){
     var paid=x.stock.paid, hasOrders=x.stock.count>0;
-    var tag=!hasOrders&&!(x.royalties.ttc>0)?'<span class="rl-tag off">Rien à régler</span>':(x.resteTtc>0?'<span class="rl-tag due">Reste à régler · '+eur(x.resteTtc)+'</span>':'<span class="rl-tag ok">✓ Réglé</span>');
+    var tag=!hasOrders?'<span class="rl-tag off">Rien à régler</span>':(x.resteTtc>0?'<span class="rl-tag due">Reste à régler · '+eur(x.resteTtc)+'</span>':'<span class="rl-tag ok">✓ Réglé</span>');
     var rows=x.orders.map(function(o){
       var items=(o.items||[]).map(function(it){return esc(it.qty)+' '+esc(it.unit||'')+' × '+esc(it.name);}).join(' · ');
       return '<tr><td><b>'+esc(o.numero)+'</b><div class="rl-note">'+dfr(o.date)+(o.by?' · '+esc(o.by):'')+'</div></td><td>'+esc(STAT[o.status]||o.status)+(o.wooSynced?'':'<div><span class="rl-tag warn" title="'+esc(o.wooError||'')+'">kingbase non synchronisé</span></div>')+'<div class="rl-items">'+items+'</div></td><td class="n">'+(o.ht!=null?eur(o.ht):'—')+'</td><td class="n">'+eur(o.ttc)+'</td></tr>';
     }).join('');
     var table=hasOrders?'<div class="rl-scroll"><table><thead><tr><th>Commande</th><th>Stocks pris</th><th class="n">HT</th><th class="n">TTC</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<div class="rl-note" style="margin-top:10px">Aucune commande de réassort sur ce mois.</div>';
-    var roy=x.royalties, royState=roy.paid?'<span class="rl-tag ok">réglée</span>':(roy.ttc>0?'<span class="rl-tag due">à régler</span>':'');
     var sum='<div class="rl-sum">'+
       '<div>Stocks pris ('+x.stock.count+' commande'+(x.stock.count>1?'s':'')+') '+(hasOrders?(paid?'<span class="rl-tag ok">réglé le '+dfr(paid.at)+'</span>':'<span class="rl-tag due">à régler</span>'):'')+'</div><div class="v">'+eur(x.stock.ttc)+'</div>'+
-      '<div>Redevance '+esc(x.mois)+' ('+esc(roy.rate)+' % de '+eur(roy.caHT)+' HT'+(roy.invoice?' · '+esc(roy.invoice):(roy.closed?'':' · mois en cours'))+') '+royState+'</div><div class="v">'+eur(roy.ttc)+'</div>'+
       '<div class="t">Total du mois TTC</div><div class="v t">'+eur(x.totalTtc)+'</div>'+
       '</div>';
     var act='<div class="rl-actions"><button class="rl-b" data-act="rel-print" data-id="'+esc(x.boutiqueId)+'">Imprimer le relevé</button>'+
-      (hasOrders?(paid?'<button class="rl-b link" data-act="rel-unpaid" data-id="'+esc(x.boutiqueId)+'">Annuler le règlement</button>':'<button class="rl-b gold" data-act="rel-paid" data-id="'+esc(x.boutiqueId)+'">Marquer les stocks réglés · '+eur(x.stock.ttc)+'</button>'):'')+'</div>'+
-      (roy.ttc>0&&!roy.paid?'<div class="rl-note" style="text-align:right;margin-top:6px">La redevance se règle et se valide dans l’onglet Royalties.</div>':'');
+      (hasOrders?(paid?'<button class="rl-b link" data-act="rel-unpaid" data-id="'+esc(x.boutiqueId)+'">Annuler le règlement</button>':'<button class="rl-b gold" data-act="rel-paid" data-id="'+esc(x.boutiqueId)+'">Marquer les stocks réglés · '+eur(x.stock.ttc)+'</button>'):'')+'</div>';
     return '<div class="rl-card"><div class="rl-top"><div><div class="rl-name">'+esc(x.label)+'</div>'+(x.officielle?'':'<div class="rl-note">N’est plus marquée « boutique Kingston » — relevé conservé pour ce mois.</div>')+'</div>'+tag+'</div>'+table+sum+act+'</div>';
   }
   function render(){
     var box=document.getElementById('kt-rel-view'); if(!box) return;
     var d=ST.data, ym=ST.ym||(d&&d.ym)||'';
-    var head='<div class="rl-head"><div><h1>Relevés fin de mois</h1><div class="rl-sub">Boutiques officielles Kingston : elles commandent leur réassort sans payer à la commande. Ici, pour chaque mois, les stocks pris et la redevance à régler par boutique.</div></div>'+
+    var head='<div class="rl-head"><div><h1>Relevés fin de mois</h1><div class="rl-sub">Boutiques officielles Kingston : elles commandent leur réassort sans payer à la commande. Ici, pour chaque mois, les stocks pris à régler par boutique. Les redevances restent à part, dans l’onglet Royalties.</div></div>'+
       '<div class="rl-month"><button class="rl-b" data-act="rel-prev" aria-label="Mois précédent">‹</button><b>'+esc(d?d.mois:'')+'</b><button class="rl-b" data-act="rel-next" aria-label="Mois suivant"'+(d&&ym>=d.currentYm?' disabled style="opacity:.4;cursor:default"':'')+'>›</button></div></div>';
     if(ST.loading&&!d){ box.innerHTML=head+'<div class="rl-note">Chargement…</div>'; return; }
     if(ST.err){ box.innerHTML=head+'<div class="rl-empty">'+esc(ST.err)+' <button class="rl-b" data-act="rel-reload">Réessayer</button></div>'; return; }
@@ -8006,7 +8003,7 @@ return {host:host,open:function(next,id){if(busy||draft||!host.isConnected)retur
     var body='';
     if(!d.statements.length){ body='<div class="rl-empty"><b>Aucune boutique officielle pour le moment.</b><br>Dans l’onglet Franchisés, ouvre la fiche d’une boutique qui appartient à Kingston et clique « Passer en boutique Kingston (paiement fin de mois) ». Ses commandes de réassort apparaîtront ici.</div>'; }
     else{
-      body='<div class="rl-kpis"><div class="rl-kpi"><span>Stocks pris</span><b>'+eur(d.totals.stock)+'</b></div><div class="rl-kpi"><span>Redevances</span><b>'+eur(d.totals.royalties)+'</b></div><div class="rl-kpi"><span>Reste à régler</span><b>'+eur(d.totals.reste)+'</b></div></div>'+
+      body='<div class="rl-kpis"><div class="rl-kpi"><span>Stocks pris</span><b>'+eur(d.totals.stock)+'</b></div><div class="rl-kpi"><span>Déjà réglé</span><b>'+eur(d.totals.regle)+'</b></div><div class="rl-kpi"><span>Reste à régler</span><b>'+eur(d.totals.reste)+'</b></div></div>'+
         (d.kingbase?'':'<div class="rl-empty" style="margin-bottom:14px">La connexion à kingbase.fr n’est pas configurée sur ce serveur : les commandes sont validées dans Kingtools mais ne sont pas passées en traitement côté kingbase.</div>')+
         d.statements.map(card).join('');
     }
@@ -8016,14 +8013,13 @@ return {host:host,open:function(next,id){if(busy||draft||!host.isConnected)retur
     var d=ST.data; if(!d) return; var x=(d.statements||[]).filter(function(s){return s.boutiqueId===id;})[0]; if(!x) return;
     var rows=x.orders.map(function(o){ var items=(o.items||[]).map(function(it){return '<tr class="it"><td></td><td>'+esc(it.name)+'</td><td class="n">'+esc(it.qty)+' '+esc(it.unit||'')+'</td><td class="n">'+(it.lineTotal!=null?eur(it.lineTotal):'')+'</td></tr>';}).join('');
       return '<tr class="o"><td>'+esc(o.numero)+'<br><small>'+dfr(o.date)+'</small></td><td>Commande de réassort'+(o.port?' <small>(dont port '+eur(o.port)+' HT)</small>':'')+'</td><td class="n">'+(o.ht!=null?eur(o.ht)+' HT':'')+'</td><td class="n"><b>'+eur(o.ttc)+'</b></td></tr>'+items; }).join('')||'<tr><td colspan="4">Aucune commande de réassort sur ce mois.</td></tr>';
-    var roy=x.royalties, paid=x.stock.paid;
+    var paid=x.stock.paid;
     var html='<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Relevé '+esc(x.label)+' — '+esc(x.mois)+'</title><style>body{font-family:Helvetica,Arial,sans-serif;color:#1d1a16;margin:32px;font-size:13px}h1{font-size:22px;margin:0 0 2px}h2{font-size:13px;font-weight:400;color:#666;margin:0 0 22px}table{width:100%;border-collapse:collapse}th{text-align:left;font-size:11px;text-transform:uppercase;color:#666;border-bottom:1.5px solid #1d1a16;padding:6px}td{padding:6px;border-bottom:1px solid #ddd;vertical-align:top}tr.it td{border-bottom:none;color:#555;font-size:12px;padding:2px 6px}tr.o td{border-top:1px solid #999}.n{text-align:right;white-space:nowrap}small{color:#666}.sum{margin:22px 0 0 auto;width:340px}.sum td{border:none;padding:4px 6px}.sum tr.t td{border-top:1.5px solid #1d1a16;font-weight:700;font-size:15px}.foot{margin-top:28px;font-size:11px;color:#666;line-height:1.5}</style></head><body>'+
       '<h1>Relevé de fin de mois — '+esc(x.label)+'</h1><h2>'+esc(x.mois)+' · boutique Kingston, règlement en fin de mois · édité le '+dfr(new Date().toISOString())+'</h2>'+
       '<table><thead><tr><th>Commande</th><th>Détail des stocks pris</th><th class="n">Quantité / HT</th><th class="n">Montant TTC</th></tr></thead><tbody>'+rows+'</tbody></table>'+
       '<table class="sum"><tr><td>Stocks pris ('+x.stock.count+' commande'+(x.stock.count>1?'s':'')+')'+(paid?' — réglé le '+dfr(paid.at):'')+'</td><td class="n">'+eur(x.stock.ttc)+'</td></tr>'+
-      '<tr><td>Redevance '+esc(x.mois)+' ('+esc(roy.rate)+' % de '+eur(roy.caHT)+' HT)'+(roy.invoice?' — facture '+esc(roy.invoice):'')+(roy.paid?' — réglée':'')+'</td><td class="n">'+eur(roy.ttc)+'</td></tr>'+
       '<tr class="t"><td>Total du mois TTC</td><td class="n">'+eur(x.totalTtc)+'</td></tr><tr><td>Reste à régler</td><td class="n">'+eur(x.resteTtc)+'</td></tr></table>'+
-      '<div class="foot">Ce relevé récapitule les commandes du mois ; il ne remplace pas les factures. Les factures de réassort sont émises par kingbase.fr pour chaque commande, la facture de redevance par le réseau.'+(roy.closed?'':' Mois en cours : la redevance est provisoire tant que le mois n’est pas terminé.')+'</div>'+
+      '<div class="foot">Ce relevé récapitule les commandes du mois ; il ne remplace pas les factures. Les factures de réassort sont émises par kingbase.fr pour chaque commande. Les redevances sont facturées et réglées à part.</div>'+
       '<script>setTimeout(function(){try{window.print()}catch(e){}},400);<\/script></body></html>';
     var w=window.open('','_blank'); if(!w){ alert('Autorise les pop-ups pour afficher le relevé.'); return; }
     w.document.open(); w.document.write(html); w.document.close();

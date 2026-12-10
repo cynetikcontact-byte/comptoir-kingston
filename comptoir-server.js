@@ -2127,7 +2127,7 @@ function royaltiesCaHT(boutiqueId, ym){
 /* ------------------ KT_OFFICIELLE : boutiques officielles Kingston (paiement en fin de mois) ------------------
  * Une boutique marquee « officielle » appartient au reseau (salaries) : elle commande son reassort SANS payer a la
  * commande. La commande est validee tout de suite (preparation, etiquette, facture kingbase comme une commande
- * payee) et rejoint le RELEVE DE FIN DE MOIS de la boutique (stocks pris + redevance), regle en une fois.
+ * payee) et rejoint le RELEVE DE FIN DE MOIS de la boutique (stocks pris), regle en une fois. Les redevances restent a part.
  * Rien ne change pour les franchises. */
 const KT_DEFERRED_WOO_STATUS = process.env.COMPTOIR_DEFERRED_WOO_STATUS || 'processing';
 const KT_DEFERRED_LABEL = 'Paiement fin de mois (boutique Kingston)';
@@ -2153,7 +2153,7 @@ async function ktDeferredWoo(o){
   } catch (e) { o.deferredWooError = String((e && e.message) || e).slice(0, 200); return false; }
 }
 function ktDeferredPaidRec(bId, ym){ var b = boutiques[bId] || {}; return (b.deferredPaid && b.deferredPaid[ym]) || null; }
-// Releve d'un mois pour une boutique officielle : commandes de reassort a paiement differe + redevance du mois.
+// Releve d'un mois pour une boutique officielle : commandes de reassort a paiement differe (stocks uniquement).
 function ktDeferredStatement(bId, ym){
   var b = boutiques[bId] || {}, r2 = function(n){ return Math.round((Number(n) || 0) * 100) / 100; };
   var list = supplyOrders.filter(function(o){ return o.boutiqueId === bId && o.deferredPay && o.status !== 'annulee' && (o.deferredYm || parisYM(new Date(o.ts).toISOString())) === ym; }).sort(function(a, c){ return a.id - c.id; });
@@ -2165,12 +2165,9 @@ function ktDeferredStatement(bId, ym){
   });
   var stockTtc = r2(orders.reduce(function(a, x){ return a + x.ttc; }, 0));
   var stockHt = orders.every(function(x){ return x.ht != null; }) ? r2(orders.reduce(function(a, x){ return a + x.ht; }, 0)) : null;
-  var am = royaltiesAmount(ym, bId), inv = royActiveInvoice(bId, ym), rec = royaltiesRec(ym, bId);
-  var royPaye = inv ? royPaid(inv) : (rec.status === 'valide');
-  var roy = { caHT: am.caHT, rate: am.rate, ht: am.ht, ttc: royTtcOf(am.ht), invoice: inv ? inv.num : null, paid: !!royPaye, closed: ym < royCurrentYm() };
+  // Les redevances restent a part (onglet Royalties) : le releve ne porte que les stocks.
   var paid = ktDeferredPaidRec(bId, ym);
-  var reste = r2((paid ? 0 : stockTtc) + (roy.paid ? 0 : roy.ttc));
-  return { boutiqueId: bId, label: b.label || bId, ym: ym, mois: royMonthLabel(ym), orders: orders, stock: { count: orders.length, ht: stockHt, ttc: stockTtc, paid: paid }, royalties: roy, totalTtc: r2(stockTtc + roy.ttc), resteTtc: reste, closed: ym < royCurrentYm() };
+  return { boutiqueId: bId, label: b.label || bId, ym: ym, mois: royMonthLabel(ym), orders: orders, stock: { count: orders.length, ht: stockHt, ttc: stockTtc, paid: paid }, totalTtc: stockTtc, resteTtc: paid ? 0 : stockTtc, closed: ym < royCurrentYm() };
 }
 
 /* ------------------ Factures de royalties : scellement + acces ------------------ */
@@ -4251,7 +4248,7 @@ const server = http.createServer(async (req, res) => {
         // Boutiques affichees : les officielles + celles qui ont deja des commandes a paiement differe ce mois-la.
         const ids = boutiqueIds().filter((id) => ktOfficielle(id) || supplyOrders.some((o) => o.boutiqueId === id && o.deferredPay && o.status !== 'annulee' && (o.deferredYm || '') === ym));
         const list = ids.map((id) => Object.assign(ktDeferredStatement(id, ym), { officielle: ktOfficielle(id) }));
-        const tot = list.reduce((a, x) => { a.stock += x.stock.ttc; a.royalties += x.royalties.ttc; a.reste += x.resteTtc; return a; }, { stock: 0, royalties: 0, reste: 0 });
+        const tot = list.reduce((a, x) => { a.stock += x.stock.ttc; a.reste += x.resteTtc; a.regle += x.stock.ttc - x.resteTtc; return a; }, { stock: 0, regle: 0, reste: 0 });
         Object.keys(tot).forEach((k) => { tot[k] = Math.round(tot[k] * 100) / 100; });
         return send(res, 200, { ym: ym, mois: royMonthLabel(ym), currentYm: royCurrentYm(), statements: list, totals: tot, officielles: boutiqueIds().filter(ktOfficielle).length, kingbase: proPushConfigured() });
       }
