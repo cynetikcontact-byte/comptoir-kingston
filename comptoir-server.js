@@ -191,6 +191,7 @@ function genTempPass() {
   return out.join('');
 }
 function rebuildAccounts() {
+  usingDefaultPass = false;   // KT_DURCI : recalcule a chaque reconstruction (sinon l'alerte restait vraie pour toujours)
   for (const k of Object.keys(credentials)) delete credentials[k];
   accounts = { admin: { name: 'Lenny K.', role: 'admin', boutiqueId: null } };
   { const p = process.env.COMPTOIR_PASS_ADMIN;
@@ -1705,7 +1706,11 @@ function loadPersisted() {
       }
     }
     console.log('Journal recharge depuis le disque : ' + invoices.length + ' facture(s), ' + orders.length + ' commande(s), ' + fiscalEvents.length + ' evenement(s) fiscaux.');
-  } catch (e) { console.error('Lecture persistance impossible :', e.message); }
+  } catch (e) {
+    console.error('Lecture persistance impossible :', e.message);
+    // KT_DURCI : on garde une copie intacte du fichier tel qu'il etait avant que le serveur ne le reecrive.
+    try { if (fs.existsSync(DATA_FILE)) { const keep = DATA_FILE + '.illisible-' + new Date().toISOString().replace(/[:.]/g, '-'); fs.copyFileSync(DATA_FILE, keep); console.error('Copie de securite du fichier de donnees : ' + keep); } } catch (e2) { console.error('Copie de securite impossible :', e2.message); }
+  }
 }
 
 /* ----------------------------- Fidelite (demo ou production) ---------------------------- */
@@ -2820,7 +2825,7 @@ async function ktHandleRequest(req, res) {
     const lignes = (inv.lines || []).map((l) => '<tr><td>' + E(l.produit || l.name || 'Article') + (l.detail ? '<br><span class="d">' + E(l.detail) + '</span>' : '') + '</td><td class="q">' + (l.qty || 1) + '</td><td class="p">' + M(l.prix != null ? l.prix : l.price) + '</td></tr>').join('');
     const tva = inv.tva || null;
     const ht = tva && typeof tva.totalHT === 'number' ? '<div class="rowt"><span>Total HT</span><span>' + M(tva.totalHT) + '</span></div>' : '';
-    const tvaRows = tva && tva.parTaux ? Object.keys(tva.parTaux).map((t) => '<div class="rowt"><span>dont TVA ' + Math.round(Number(t) * 100) + '%</span><span>' + M(tva.parTaux[t].tva) + '</span></div>').join('') : '';
+    const tvaRows = tva && Array.isArray(tva.ventilation) ? tva.ventilation.map((v) => '<div class="rowt"><span>dont TVA ' + E(String(v.taux)) + '</span><span>' + M(v.tva) + '</span></div>').join('') : '';
     const html = '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ticket ' + E(inv.num) + '</title>'
       + '<style>@page{size:80mm auto;margin:0}body{font-family:ui-monospace,Menlo,Consolas,monospace;color:#111;margin:0 auto;padding:14px;max-width:330px}'
       + 'h1{font-family:Arial,sans-serif;font-size:21px;letter-spacing:.16em;text-align:center;margin:0 0 2px}.c{text-align:center}.muted{color:#555;font-size:11px}'
@@ -2844,6 +2849,7 @@ async function ktHandleRequest(req, res) {
   }
   if (req.method === 'GET' && path === '/api/orders/stream') {
     const boutique = u.searchParams.get('boutique') || '';
+    if (orderClients.length >= 400) return send(res, 503, { error: 'Trop d\'écrans connectés' });
     res.writeHead(200, Object.assign({
       'content-type': 'text/event-stream; charset=utf-8',
       'cache-control': 'no-cache, no-transform',
@@ -2872,6 +2878,8 @@ async function ktHandleRequest(req, res) {
       Object.keys(o).forEach((k) => { if (typeof o[k] === 'string') o[k] = o[k].slice(0, 300); });
       return o;
     });
+    const orderKey = (typeof body.orderKey === 'string' && /^[A-Za-z0-9_-]{10,80}$/.test(body.orderKey)) ? body.orderKey : '';
+    if (orderKey) { const dup = orders.slice(-500).find((o) => o.orderKey === orderKey); if (dup) return send(res, 201, { id: dup.id, numero: dup.numero, status: dup.status, facture: dup.facture || null, montants: { brut: dup.brut, remise: dup.remise, total: dup.total }, fidelite: 'client borne', replayed: true }); }
     // Sous-total calcule a partir des lignes envoyees par la borne (prix * quantite).
     let brut = items.reduce((a, it) => a + (Number(it.price) || 0) * (Number(it.qty) || 1), 0);
     brut = Math.round(brut * 100) / 100;
@@ -2907,7 +2915,8 @@ async function ktHandleRequest(req, res) {
       id: orderSeq,
       numero: 'CMD-' + String(orderSeq).padStart(3, '0'),
       boutiqueId: boutiqueId,
-      borneId: body.borneId || 'B1',
+      borneId: String(body.borneId || 'B1').slice(0, 40),
+      orderKey: orderKey || undefined,
       items: items,
       brut: brut,
       remise: remise,
@@ -3276,6 +3285,12 @@ async function ktHandleRequest(req, res) {
   }
 
   try {
+    // KT_DURCI : deconnexion reelle — le jeton de session est detruit cote serveur.
+    if (req.method === 'POST' && path === '/api/logout') {
+      const tk = String(req.headers['x-comptoir-token'] || '');
+      if (tk && Object.prototype.hasOwnProperty.call(sessions, tk)) { delete sessions[tk]; persist(); }
+      return send(res, 200, { ok: true });
+    }
     // ---- Boutique ACTIVE d'un compte multi-boutiques (franchise, ou vendeur rattache a plusieurs) ----
     if (req.method === 'POST' && path === '/api/session/boutique') {
       if (!(user.kind === 'franchise' || user.kind === 'vendeur') || !Array.isArray(user.boutiques)) return send(res, 400, { error: 'Réservé aux comptes multi-boutiques' });

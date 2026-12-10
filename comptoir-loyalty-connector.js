@@ -82,7 +82,7 @@ class ComptoirLoyalty {
 
   /** Ajustement brut : amount > 0 credite, amount < 0 debite. Idempotent via "ref" (n0 de ticket). */
   async adjust(userRef, amount, reason, ref) {
-    return this._call('/adjust', { method: 'POST', body: { user: userRef, amount, reason, ref, type: this.pointType } });
+    return this._call('/adjust', { method: 'POST', timeoutMs: 10000, body: { user: userRef, amount, reason, ref, type: this.pointType } });
   }
 
   /** Reassort B2B : cree une vraie commande WooCommerce (statut pending, payable) a partir d'une commande de franchise.

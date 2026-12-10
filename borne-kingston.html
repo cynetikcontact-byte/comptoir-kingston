@@ -591,23 +591,33 @@ body{font-family:var(--sans);background:var(--bg);color:var(--ink);overflow:hidd
     var items=s.cart.map(function(l){return {name:l.name, detail:l.detail||'', qty:l.qty, price:l.price};});
     var body={boutiqueId:BORNE.boutique, borneId:BORNE.id, items:items, total:netTotal(), customerRef:(s.member&&s.member.email)||(s.member&&s.member.name)||null, customerName:fn, payment:'Carte (borne)'};
     if(s.coupon){ body.couponEur=s.coupon.e; body.couponPoints=s.coupon.p; }
-    fetch('/api/orders',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)})
-      .then(function(r){return r.json().catch(function(){return {};});})
-      .then(function(d){ cb((d&&d.numero)||('CMD-'+s.order), d&&d.facture); })
-      .catch(function(){ cb('CMD-'+s.order, null); });
+    // Cle unique de CETTE commande : le serveur renvoie la meme commande si on la renvoie (pas de doublon).
+    body.orderKey='b'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,12);
+    var tries=0;
+    (function send(){
+      tries++;
+      fetch('/api/orders',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)})
+        .then(function(r){return r.json().catch(function(){return {};}).then(function(d){ if(!r.ok||!d||!d.numero) throw new Error('refus'); return d; });})
+        .then(function(d){ cb(d.numero, d.facture); })
+        .catch(function(){ if(tries<4){ setTimeout(send, 1500*tries); } else { cb(null, null); } });
+    })();
+  }
+  function orderFailed(){
+    window.__paying=false;
+    ovl.innerHTML='<div class="ovl dim"><div class="sheet"><div class="sheet-b"><div class="term"><div style="font-family:var(--serif);font-size:22px">Commande non transmise</div><div style="color:var(--muted);margin:8px 0 12px">Ta commande n\'a pas pu être envoyée à l\'équipe. Présente-toi au comptoir : si ta carte a été débitée, le paiement est bien pris en compte.</div></div></div></div></div>';
   }
   function pay(){
     window.__paying=true; // suspend la remise à zéro automatique pendant le paiement
     // Commande à 0 € (entièrement réglée par coupon / points) : on NE passe PAS par le terminal.
     if(netTotal()<=0){
       ovl.innerHTML='<div class="ovl dim"><div class="sheet"><div class="sheet-b"><div class="term"><div class="spin"></div><div style="font-family:var(--serif);font-size:21px">Validation de la commande…</div><div style="color:var(--muted);margin:8px 0 4px">Réglée avec vos points fidélité — aucun paiement carte nécessaire.</div></div></div></div></div>';
-      submitOrder(function(numero,facture){ done(numero,facture); });
+      submitOrder(function(numero,facture){ if(!numero){ orderFailed(); return; } done(numero,facture); });
       return;
     }
     ovl.innerHTML='<div class="ovl dim"><div class="sheet"><div class="sheet-b"><div class="term"><div class="spin"></div><div style="font-family:var(--serif);font-size:21px">Paiement en cours</div><div style="color:var(--muted);margin:8px 0 12px">Présentez votre carte sur le terminal</div><div style="font-family:var(--serif);font-size:30px;color:var(--ink)">'+eur(netTotal())+'</div></div></div></div></div>';
     payOnTerminal(netTotal(), function(ok){
       if(!ok){ window.__paying=false; ovl.innerHTML='<div class="ovl dim"><div class="sheet"><div class="sheet-b"><div class="term"><div style="font-family:var(--serif);font-size:22px">Paiement refusé</div><div style="color:var(--muted);margin:8px 0 12px">Réessaie ta carte, ou utilise un autre moyen de paiement.</div></div></div><div class="sheet-f"><button class="btn-primary" data-a="cart">Retour au panier</button></div></div></div>'; return; }
-      submitOrder(function(numero,facture){ done(numero,facture); });
+      submitOrder(function(numero,facture){ if(!numero){ orderFailed(); return; } done(numero,facture); });
     });
   }
   function done(numero, facture){

@@ -3116,7 +3116,7 @@ var qrcode = function() {
   }
   function viewDashBoutique(){
     var nm=boutiqueName(st.user.boutiqueId);var b=boutiques.find(function(x){return x.name===nm;})||{ca:0,tickets:0};var avg=b.tickets?b.ca/b.tickets:0;
-    return '<div class="vhead"><div><h1>Bonjour '+st.user.name+'</h1><p>Boutique '+nm+' · '+new Date().toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})+'</p></div></div>'+
+    return '<div class="vhead"><div><h1>Bonjour '+esc(st.user.name)+'</h1><p>Boutique '+nm+' · '+new Date().toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})+'</p></div></div>'+
       '<div class="net-note">'+crown('#b8902f')+' Tu vois uniquement les données de ta boutique. Le réseau et les autres boutiques ne te sont pas accessibles.</div>'+
       '<div class="kpis">'+kpi("Chiffre d\'affaires (jour)",eur(b.ca),'')+kpi('Tickets',b.tickets,'')+kpi('Panier moyen',eur(avg),'')+kpi('Boutique',nm,'')+'</div>';
   }
@@ -3141,7 +3141,7 @@ var qrcode = function() {
     var sel=st.compare.filter(function(id){return BSTOCK[id];});
     if(!sel.length){return '<div class="card" style="padding:16px"><div style="margin-bottom:10px">'+checks+'</div><div class="muted">Sélectionne au moins une boutique à comparer.</div></div>';}
     var head='<tr><th>Produit</th>'+sel.map(function(id){return '<th>'+BQNAME[id]+'</th>';}).join('')+'</tr>';
-    var rows=products.map(function(p){return '<tr><td><b>'+esc(p.name)+'</b> <span class="muted" style="font-size:11px">'+p.cat+'</span></td>'+sel.map(function(id){return '<td>'+stockOfB(id,p)+'</td>';}).join('')+'</tr>';}).join('');
+    var rows=products.map(function(p){return '<tr><td><b>'+esc(p.name)+'</b> <span class="muted" style="font-size:11px">'+esc(p.cat)+'</span></td>'+sel.map(function(id){return '<td>'+stockOfB(id,p)+'</td>';}).join('')+'</tr>';}).join('');
     return '<div class="card" style="padding:16px"><div style="margin-bottom:12px">'+checks+'</div><table class="tbl"><thead>'+head+'</thead><tbody>'+rows+'</tbody></table></div>';
   }
   loadStock('aix');
@@ -3193,7 +3193,7 @@ var qrcode = function() {
     setTimeout(function(){var e=document.getElementById('rs-code');if(e)e.focus();},60);
   }
   function toast(m){toastEl.textContent=m;toastEl.className='toast show';setTimeout(function(){toastEl.className='toast';},2200);}
-  function esc(s){return (''+s).replace(/&/g,'&amp;').replace(/</g,'&lt;');}
+  function esc(s){return (''+s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
 
   // ---------- Graphiques SVG (légers, sans dépendance) ----------
   var ICONS={
@@ -3515,7 +3515,7 @@ document.addEventListener('click',function(e){var eye=e.target.closest('[data-da
     var nArt=st.cart.length;
     var tkBump=(typeof st._tkN==='number'&&st._tkN!==nArt&&nArt>0);st._tkN=nArt;
     var tkbar='<div class="tkbar'+(tkBump?' bump':'')+'" data-act="tkopen"><span class="n">'+nArt+'</span><span class="lbl">'+(nArt?('article'+(nArt>1?'s':'')):'ticket vide')+'</span><span class="tot">'+eur(cartTotal())+'</span><span class="go">'+(nArt?'Encaisser':'Voir')+'</span></div>'+'<div class="tk-backdrop" data-act="tkclose"></div>';
-    var lines=st.cart.length?st.cart.map(function(l,i){return '<div class="tk-line"><div><div class="tl-name">'+l.name+'</div><div class="tl-det">'+l.detail+'</div>'+ (l.productId!=='libre'?'<div style="font-size:12px;overflow-wrap:anywhere">'+(l.lotCode?'Lot : <b>'+esc(ktPosLabel(l.lotCode))+'</b>':'Lot non renseigné')+' <button class="btn" style="padding:3px 6px;font-size:11px" data-act="pos-lot-edit" data-i="'+i+'">Choisir le lot</button></div>':'')+'</div><div class="tl-r"><b>'+eur(l.price)+'</b><button class="tk-x" data-act="rmline" data-i="'+i+'">×</button></div></div>';}).join(''):'<div class="tk-empty">Touche un produit pour commencer le ticket.</div>';
+    var lines=st.cart.length?st.cart.map(function(l,i){return '<div class="tk-line"><div><div class="tl-name">'+esc(l.name)+'</div><div class="tl-det">'+esc(l.detail)+'</div>'+ (l.productId!=='libre'?'<div style="font-size:12px;overflow-wrap:anywhere">'+(l.lotCode?'Lot : <b>'+esc(ktPosLabel(l.lotCode))+'</b>':'Lot non renseigné')+' <button class="btn" style="padding:3px 6px;font-size:11px" data-act="pos-lot-edit" data-i="'+i+'">Choisir le lot</button></div>':'')+'</div><div class="tl-r"><b>'+eur(l.price)+'</b><button class="tk-x" data-act="rmline" data-i="'+i+'">×</button></div></div>';}).join(''):'<div class="tk-empty">Touche un produit pour commencer le ticket.</div>';
     var clientBox=st.client?'<div class="mem"><div><div style="font-weight:600">'+st.client.name+'</div><div style="font-size:11px;color:#a59c88">'+st.client.tier+' · solde myCred</div></div><div class="pts">'+st.client.points+' pts</div><button class="tk-x" data-act="rmclient" title="Détacher le client">×</button></div>'+(API.on&&st.client.email?'<button class="btn" style="width:100%;margin-top:6px;font-size:13px" data-act="clhist">📋 Historique & notes</button>':''):'<button class="btn" style="width:100%" data-act="pickclient">+ Associer un membre fidélité</button>';
     var rewardBox='';
     if(st.client&&cartBrut()>0){
@@ -3674,11 +3674,11 @@ function ktQuickLabelPreview(el){var pid=document.getElementById('kql-product').
     var cards=fleurs.map(function(p){
       var tot=totalStockG(p);var low=tot<30;
       var lots=(p.lots||[]).map(function(l){return '<tr><td><b>'+l.lot+'</b></td><td>'+l.g+' g</td><td>'+l.exp+'</td><td class="muted">'+l.coa+'</td></tr>';}).join('');
-      return '<div class="card" style="padding:16px"><div style="display:flex;justify-content:space-between;align-items:center"><div><div style="font-family:var(--serif);font-size:17px;font-weight:700">'+p.name+'</div><div class="muted" style="font-size:12px">'+p.cat+' · '+p.cbd+'</div></div><span class="tag '+(low?'tag-low':'tag-ok')+'">'+tot+' g'+(low?' · bas':'')+'</span></div>'+
+      return '<div class="card" style="padding:16px"><div style="display:flex;justify-content:space-between;align-items:center"><div><div style="font-family:var(--serif);font-size:17px;font-weight:700">'+esc(p.name)+'</div><div class="muted" style="font-size:12px">'+esc(p.cat)+' · '+p.cbd+'</div></div><span class="tag '+(low?'tag-low':'tag-ok')+'">'+tot+' g'+(low?' · bas':'')+'</span></div>'+
         '<div class="bar"><i style="width:'+Math.min(100,tot/2)+'%"></i></div>'+
         '<table class="lots"><thead><tr><th>Lot</th><th>Quantité</th><th>DDM fournisseur</th><th>COA</th></tr></thead><tbody>'+lots+'</tbody></table></div>';
     }).join('');
-    var accRows=acc.map(function(p){var low=p.stockU<15;return '<tr><td><b>'+p.name+'</b></td><td>'+p.cat+'</td><td>'+p.stockU+' u</td><td>'+(low?'<span class="tag tag-low">à réappro</span>':'<span class="tag tag-ok">OK</span>')+'</td></tr>';}).join('');
+    var accRows=acc.map(function(p){var low=p.stockU<15;return '<tr><td><b>'+esc(p.name)+'</b></td><td>'+esc(p.cat)+'</td><td>'+p.stockU+' u</td><td>'+(low?'<span class="tag tag-low">à réappro</span>':'<span class="tag tag-ok">OK</span>')+'</td></tr>';}).join('');
     var isAdm=(st.user&&st.user.role==='admin'&&API.on);
     if(isAdm)setTimeout(ensureAdminStk,0);
     var adminNet=isAdm?'<div id="astk-wrap" style="margin-bottom:24px"><div class="muted" style="padding:14px">Chargement de la vue réseau…</div></div>':'';
@@ -5363,7 +5363,7 @@ function viewMethode(){var c=ktMethodState.chapter,k=ktMethodState.scenario,ch=k
     if(!window.__tblMo){try{window.__tblMo=new MutationObserver(function(){wrapTables(view);});window.__tblMo.observe(view,{childList:true,subtree:true});}catch(e){}}
     document.querySelectorAll('.nav-item').forEach(function(n){n.classList.toggle('active',n.getAttribute('data-view')===st.view);});
     $("#topTitle").textContent=titles[st.view]||'';
-    var rb=document.querySelector('.role-badge');if(rb){rb.innerHTML='<span class="av">'+st.user.initials+'</span><div>'+st.user.roleLabel+'<br><b>'+st.user.name+'</b></div>';}
+    var rb=document.querySelector('.role-badge');if(rb){rb.innerHTML='<span class="av">'+st.user.initials+'</span><div>'+esc(st.user.roleLabel)+'<br><b>'+esc(st.user.name)+'</b></div>';}
     var sel=document.getElementById('boutiqueSel');if(sel){sel.style.display=st.user.role==='admin'?'':'none';}
     // VENDEUR : ne montrer QUE les onglets coches (le serveur bloque aussi cote API). Autres roles : tout reafficher.
     var _isVnd=st.user.kind==='vendeur';
@@ -5401,7 +5401,7 @@ function viewMethode(){var c=ktMethodState.chapter,k=ktMethodState.scenario,ch=k
     if(st.user && !window.__proBadgeInit){ window.__proBadgeInit=true; refreshProBadge(); setInterval(function(){try{refreshProBadge();}catch(e){}},45000); }
     if(st.user && !window.__challengeInit){ window.__challengeInit=true; setInterval(function(){try{ if(st.view==='challenge'&&API.on&&!challengeData.date) loadChallenge(); }catch(e){} },15000); }
     if(st.user && !window.__dashInit){ window.__dashInit=true; setInterval(function(){try{ if(st.view==='dash'&&API.on) loadDashboard(); }catch(e){} },60000); }
-    var sf=document.getElementById('sideFoot');if(sf){sf.innerHTML='<b>'+st.user.name+'</b>'+st.user.roleLabel+' · KINGSTON<button class="btn" style="width:100%;margin-top:10px;background:transparent;color:#cfc9ba;border-color:rgba(255,255,255,.16)" data-act="logout">Se déconnecter</button>';}
+    var sf=document.getElementById('sideFoot');if(sf){sf.innerHTML='<b>'+esc(st.user.name)+'</b>'+esc(st.user.roleLabel)+' · KINGSTON<button class="btn" style="width:100%;margin-top:10px;background:transparent;color:#cfc9ba;border-color:rgba(255,255,255,.16)" data-act="logout">Se déconnecter</button>';}
     renderAdminBar();
   }
   // Bandeau « accès admin » affiché quand l'admin a ouvert l'espace d'un franchisé (impersonation) ; bouton de retour.
@@ -5465,7 +5465,7 @@ function viewMethode(){var c=ktMethodState.chapter,k=ktMethodState.scenario,ch=k
       if(!Number.isFinite(g)||!(g>0)||g>100000||!Number.isFinite(pr)||!(pr>0)){ pv.innerHTML='<span class="muted">Tape un grammage OU un montant — le prix suit tes paliers programmés.</span>'; return; }
       if(g>stockG){ pv.innerHTML='<b style="color:#b4452f">⛔ '+g+' g demandés — il ne reste que '+stockG+' g en stock.</b>'; pv.setAttribute('data-ko','1'); return; }
       pv.removeAttribute('data-ko');
-      pv.innerHTML='→ <b>'+g+' g</b> pour <b>'+eur(pr)+'</b> <span class="muted">(tarif '+p.name+', déduit du stock)</span>';
+      pv.innerHTML='→ <b>'+g+' g</b> pour <b>'+eur(pr)+'</b> <span class="muted">(tarif '+esc(p.name)+', déduit du stock)</span>';
       pv.setAttribute('data-g',g); pv.setAttribute('data-pr',pr);
     };
     gEl.addEventListener('input',function(){upd('g');});
@@ -5487,7 +5487,7 @@ function ktPosCommit(code){if(!ktPosPending)return;var x=ktPosPending,p=pById(x.
 
   function gramModal(p){
     var inpSt='padding:10px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink2);font-size:16px;font-weight:700;text-align:center;box-sizing:border-box';
-    openModal('<div class="modal-h">'+p.name+' — choisis le poids</div><div class="modal-b">'+(p.unit==='g'?'<div class="muted" style="margin-bottom:8px;font-size:12px">Stock restant : '+totalStockG(p)+' g</div>':'')+ktPosLotSummary(p)+'<div class="modal-grid">'+
+    openModal('<div class="modal-h">'+esc(p.name)+' — choisis le poids</div><div class="modal-b">'+(p.unit==='g'?'<div class="muted" style="margin-bottom:8px;font-size:12px">Stock restant : '+totalStockG(p)+' g</div>':'')+ktPosLotSummary(p)+'<div class="modal-grid">'+
       p.tiers.map(function(t){var _ko=(p.unit==='g'&&t[0]>totalStockG(p));return '<button class="gbtn'+(_ko?' dis':'')+'" data-act="'+(_ko?'rupturegram':'addgram')+'" data-id="'+p.id+'" data-g="'+t[0]+'" data-pr="'+t[1]+'"><div class="g1">'+t[0]+' g</div><div class="g2">'+(_ko?'indispo':eur(t[1]))+'</div></button>';}).join('')+
       '</div>'+
       (p.unit==='g'?('<div style="border-top:1px dashed var(--line);margin-top:14px;padding-top:12px">'+
@@ -5507,7 +5507,7 @@ function ktPosCommit(code){if(!ktPosPending)return;var x=ktPosPending,p=pById(x.
   function packModal(p){
     var opts='<button class="gbtn" data-act="addunit" data-id="'+p.id+'"><div class="g1">À l\'unité</div><div class="g2">'+eur(p.price)+'</div></button>'+
       p.packs.map(function(k){return '<button class="gbtn" data-act="addpack" data-id="'+p.id+'" data-q="'+k.qty+'" data-pr="'+k.price+'"><div class="g1">Pack de '+k.qty+'</div><div class="g2">'+eur(k.price)+'</div></button>';}).join('');
-    openModal('<div class="modal-h">'+p.name+' — unité ou pack</div><div class="modal-b"><div class="modal-grid">'+opts+'</div></div>');
+    openModal('<div class="modal-h">'+esc(p.name)+' — unité ou pack</div><div class="modal-b"><div class="modal-grid">'+opts+'</div></div>');
   }
 
   // ---------- Formulaire produit (ajout / édition), sauvegardé côté serveur ----------
@@ -5716,7 +5716,7 @@ function ktPosCommit(code){if(!ktPosPending)return;var x=ktPosPending,p=pById(x.
     }
   }
   function receptModal(){
-    var opts=products.filter(function(p){return p.unit==='g';}).map(function(p){return '<option value="'+p.id+'">'+p.name+'</option>';}).join('');
+    var opts=products.filter(function(p){return p.unit==='g';}).map(function(p){return '<option value="'+p.id+'">'+esc(p.name)+'</option>';}).join('');
     openModal('<div class="modal-h">Réceptionner un lot</div><div class="modal-b"><div class="fld" style="margin-bottom:12px"><label>Produit</label><select id="rc-prod">'+opts+'</select></div><div class="fld" style="margin-bottom:12px"><label>N° de lot</label><input id="rc-lot" placeholder="ex : BOOF-2607"/></div><div style="display:flex;gap:10px;margin-bottom:14px"><div class="fld"><label>Quantité (g)</label><input id="rc-g" type="number" value="50"/></div><div class="fld"><label>Péremption</label><input id="rc-exp" placeholder="08/2027"/></div></div><button class="btn btn-gold" style="width:100%" data-act="recok">Ajouter au stock</button></div>');
   }
 
@@ -5832,7 +5832,7 @@ function ktPosCommit(code){if(!ktPosPending)return;var x=ktPosPending,p=pById(x.
         list.map(function(p){return '<div class="b-card" data-b="prod" data-id="'+p.id+'"><div style="display:flex;align-items:center;gap:14px"><div class="b-thumb" style="background-image:url('+(PRODUCT_IMG[p.name]||'')+')"></div><div><div class="bc1">'+p.name+'</div><div class="bc2">'+p.cbd+'</div></div></div><span class="price">'+(p.unit==='g'?'dès ':'')+bEur(entryPrice(p))+'</span></div>';}).join('');
     } else if(bst.step==='grams'){
       var p=bst.pending;
-      s='<div class="b-back" data-b="go" data-to="product">‹ '+bst.cat+'</div><div class="b-h1" style="margin-top:8px">'+p.name+'</div><div class="b-h2">'+p.cbd+' — choisissez le poids</div><div class="b-grid">'+
+      s='<div class="b-back" data-b="go" data-to="product">‹ '+bst.cat+'</div><div class="b-h1" style="margin-top:8px">'+esc(p.name)+'</div><div class="b-h2">'+p.cbd+' — choisissez le poids</div><div class="b-grid">'+
         p.tiers.map(function(t){return '<div class="b-tile" data-b="addgram" data-g="'+t[0]+'" data-pr="'+t[1]+'"><div class="t1">'+t[0]+' g</div><div class="t2" style="color:#d8b252">'+bEur(t[1])+'</div></div>';}).join('')+'</div>';
     } else if(bst.step==='extras'){
       s='<div class="b-h1">On complète&nbsp;?</div><div class="b-h2">Les indispensables qui vont avec.</div>'+
@@ -5840,7 +5840,7 @@ function ktPosCommit(code){if(!ktPosPending)return;var x=ktPosPending,p=pById(x.
         (bst.customer?'<div class="b-promo">Plus que '+Math.max(0,300-bst.customer.points)+' points pour débloquer −10% sur votre prochain achat.</div>':'<div class="b-promo">Créez un compte pour gagner des points sur cette commande.</div>');
       f='<button class="b-cta" data-b="go" data-to="cart">Continuer · '+bEur(bTotal())+'</button>';
     } else if(bst.step==='cart'){
-      s='<div class="b-h1">Votre commande</div>'+bst.cart.map(function(l){return '<div class="b-line"><span>'+l.name+' <span style="color:#9a9180">'+(l.detail||'')+'</span></span><b>'+bEur(l.price)+'</b></div>';}).join('')+
+      s='<div class="b-h1">Votre commande</div>'+bst.cart.map(function(l){return '<div class="b-line"><span>'+esc(l.name)+' <span style="color:#9a9180">'+(l.detail||'')+'</span></span><b>'+bEur(l.price)+'</b></div>';}).join('')+
         '<div class="b-tot"><span>Total</span><span>'+bEur(bTotal())+'</span></div>'+
         '<div class="b-promo">'+(bst.customer?'Vous gagnez '+Math.round(bTotal())+' points · solde '+bst.customer.points:'Cette commande rapporterait '+Math.round(bTotal())+' points avec un compte')+'</div>'+
         '<div class="b-back" style="margin-top:14px" data-b="go" data-to="categories">+ Ajouter d\'autres produits</div>';
@@ -5952,7 +5952,7 @@ function ktPosCommit(code){if(!ktPosPending)return;var x=ktPosPending,p=pById(x.
       return;
     }
     if(a==='copytemp'){var _pw=el.getAttribute('data-pw')||'';if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(_pw).then(function(){toast('Mot de passe copié ✓');},function(){toast('Copie impossible');});}else{toast('Copie non supportée sur ce navigateur');}return;}
-    if(a==='logout'){clearSession();st.user=null;st.client=null;st.cart=[];API.on=false;API.token='';render();return;}
+    if(a==='logout'){try{if(API.token)fetch((API.base||'')+'/api/logout',{method:'POST',headers:apiHeaders(),keepalive:true}).catch(function(){});}catch(e){}clearSession();st.user=null;st.client=null;st.cart=[];API.on=false;API.token='';render();return;}
     if(a==='closemodal'){if(ev.target.classList.contains('modal-backdrop')){closeModal();}else if(!el.classList.contains('modal-backdrop')){closeModal();}return;}
     if(a==='poscat'){st.cat=el.getAttribute('data-c');st.posSearch='';render();return;}
     if(a==='posedit'){st.posEdit=!st.posEdit;render();return;}
