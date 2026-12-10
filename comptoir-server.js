@@ -1050,8 +1050,10 @@ function refreshWooOrders(user) {
 async function refreshWooOrdersWorker(user) {
   if (!(proConnector && typeof proConnector.getOrderStatus === 'function')) return;
   const now = Date.now();
+  // KT_OFFICIELLE : nouvelle tentative de synchro kingbase pour les commandes a paiement differe pas encore reliees.
+  for (const d of supplyOrders.filter((o) => o.deferredPay && !o.wooPaid && o.wooOrderId && o.status !== 'annulee' && now - (o.wooStatusAt || 0) > 60000).slice(-5)) { await ktDeferredWoo(d); }
   const toRefresh = supplyOrders
-    .filter((o) => o.wooOrderId && o.status !== 'annulee' && o.status !== 'recue')
+    .filter((o) => o.wooOrderId && o.status !== 'annulee' && o.status !== 'recue' && !o.deferredPay)
     .filter((o) => !o.wooPaid || !o.shipChoice)                                     // non payee, ou payee sans mode de livraison connu
     .filter((o) => now - (o.wooStatusAt || 0) > (o.status === 'attente' ? 12000 : (o.wooPaid ? 600000 : 60000)))   // payee sans mode connu : au plus toutes les 10 min
     .filter((o) => !user || user.role === 'admin' || o.boutiqueId === user.boutiqueId)
@@ -2122,6 +2124,55 @@ function royaltiesCaHT(boutiqueId, ym){
   return Math.round(sum * 100) / 100;
 }
 
+/* ------------------ KT_OFFICIELLE : boutiques officielles Kingston (paiement en fin de mois) ------------------
+ * Une boutique marquee « officielle » appartient au reseau (salaries) : elle commande son reassort SANS payer a la
+ * commande. La commande est validee tout de suite (preparation, etiquette, facture kingbase comme une commande
+ * payee) et rejoint le RELEVE DE FIN DE MOIS de la boutique (stocks pris + redevance), regle en une fois.
+ * Rien ne change pour les franchises. */
+const KT_DEFERRED_WOO_STATUS = process.env.COMPTOIR_DEFERRED_WOO_STATUS || 'processing';
+const KT_DEFERRED_LABEL = 'Paiement fin de mois (boutique Kingston)';
+function ktOfficielle(bId){ return !!(bId && boutiques[bId] && boutiques[bId].officielle); }
+function ktDeferredValidate(o, user){
+  if (!o || o.status !== 'attente') return;
+  o.deferredPay = true; o.deferredYm = parisYM(new Date(o.ts).toISOString());
+  o.status = 'envoyee'; o.validatedAt = Date.now(); o.payUrl = null; o.shippingError = '';
+  ktFranchiseLots(o);
+}
+// Cote kingbase : la commande Woo sort de « en attente de paiement » pour suivre le circuit normal (etiquette, facture).
+// Non bloquant : en cas d'echec la commande reste valide dans Kingtools et la synchro est retentee.
+async function ktDeferredWoo(o){
+  if (!o || !o.deferredPay || o.wooPaid || !o.wooOrderId) return false;
+  o.wooStatusAt = Date.now();
+  if (!proPushConfigured()) { o.deferredWooError = 'Connexion kingbase non configurée'; return false; }
+  try {
+    var up = await royWc('PUT', '/orders/' + Number(o.wooOrderId), { status: KT_DEFERRED_WOO_STATUS, payment_method: 'kt_fin_de_mois', payment_method_title: KT_DEFERRED_LABEL, meta_data: [{ key: '_kt_paiement_fin_de_mois', value: o.deferredYm || '' }] });
+    o.wooStatus = (up && up.status) || KT_DEFERRED_WOO_STATUS; o.wooPaid = true; o.deferredWooError = '';
+    var ids = []; (o.items || []).forEach(function(it){ if (proStock[it.productId] != null && ids.indexOf(it.productId) < 0) ids.push(it.productId); });
+    if (ids.length) schedulePushProStock(ids);   // Woo decremente aussi de son cote : on realigne les quantites de reference
+    return true;
+  } catch (e) { o.deferredWooError = String((e && e.message) || e).slice(0, 200); return false; }
+}
+function ktDeferredPaidRec(bId, ym){ var b = boutiques[bId] || {}; return (b.deferredPaid && b.deferredPaid[ym]) || null; }
+// Releve d'un mois pour une boutique officielle : commandes de reassort a paiement differe + redevance du mois.
+function ktDeferredStatement(bId, ym){
+  var b = boutiques[bId] || {}, r2 = function(n){ return Math.round((Number(n) || 0) * 100) / 100; };
+  var list = supplyOrders.filter(function(o){ return o.boutiqueId === bId && o.deferredPay && o.status !== 'annulee' && (o.deferredYm || parisYM(new Date(o.ts).toISOString())) === ym; }).sort(function(a, c){ return a.id - c.id; });
+  var orders = list.map(function(o){
+    var q = o.shippingQuote || {}, ttc = r2(o.total), ht = (typeof q.totalHT === 'number') ? r2(q.totalHT) : null;
+    return { id: o.id, numero: o.numero, date: new Date(o.ts).toISOString(), status: o.status, by: o.by || '', ht: ht, tva: (typeof q.tax === 'number') ? r2(q.tax) : null, ttc: ttc,
+      port: r2((Number(q.shipping) || 0) + (Number(q.insurance) || 0)), mode: o.shipChoice || '', wooOrderId: o.wooOrderId || null, wooSynced: !!o.wooPaid, wooError: o.deferredWooError || o.wooError || '',
+      items: (o.items || []).map(function(it){ return { name: it.name, qty: it.qty, unit: it.unit, unitPrice: it.unitPrice, lineTotal: it.lineTotal }; }) };
+  });
+  var stockTtc = r2(orders.reduce(function(a, x){ return a + x.ttc; }, 0));
+  var stockHt = orders.every(function(x){ return x.ht != null; }) ? r2(orders.reduce(function(a, x){ return a + x.ht; }, 0)) : null;
+  var am = royaltiesAmount(ym, bId), inv = royActiveInvoice(bId, ym), rec = royaltiesRec(ym, bId);
+  var royPaye = inv ? royPaid(inv) : (rec.status === 'valide');
+  var roy = { caHT: am.caHT, rate: am.rate, ht: am.ht, ttc: royTtcOf(am.ht), invoice: inv ? inv.num : null, paid: !!royPaye, closed: ym < royCurrentYm() };
+  var paid = ktDeferredPaidRec(bId, ym);
+  var reste = r2((paid ? 0 : stockTtc) + (roy.paid ? 0 : roy.ttc));
+  return { boutiqueId: bId, label: b.label || bId, ym: ym, mois: royMonthLabel(ym), orders: orders, stock: { count: orders.length, ht: stockHt, ttc: stockTtc, paid: paid }, royalties: roy, totalTtc: r2(stockTtc + roy.ttc), resteTtc: reste, closed: ym < royCurrentYm() };
+}
+
 /* ------------------ Factures de royalties : scellement + acces ------------------ */
 // Corps scelle d'une facture de redevance : tout ce qui est IMMUABLE apres emission.
 // (status / regleeAt / avoirNum sont des metadonnees de suivi, hors empreinte — comme 'source' des tickets.)
@@ -2193,6 +2244,7 @@ function royPaid(inv){
 // Premiere facture de redevance EN RETARD (regime automatique) qui bloque le reassort d'une boutique, sinon null.
 function royOverdue(bId, nowMs){
   if (!royAuto.enabled || !royAuto.block || !bId) return null;
+  if (ktOfficielle(bId)) return null;   // KT_OFFICIELLE : boutique Kingston, reglement en fin de mois -> jamais bloquee
   nowMs = nowMs || Date.now();
   var best = null;
   royaltyInvoices.forEach(function(r){
@@ -2701,7 +2753,7 @@ async function royAutoTick(opts){
       if (!inv.remindedAt && now >= remindAt && now <= ech && Date.parse(inv.date) < remindAt) {
         inv.remindedAt = new Date().toISOString(); persist(); await royNotifyReminder(inv); out.reminded.push(inv.num);
       }
-      if (royAuto.block && now > ech && !rc.noBlock && !inv.blockNotifiedAt) {
+      if (royAuto.block && now > ech && !rc.noBlock && !inv.blockNotifiedAt && !ktOfficielle(inv.boutiqueId)) {
         inv.blockNotifiedAt = new Date().toISOString(); persist(); await royNotifyBlocked(inv); out.blocked.push(inv.num);
       }
     }
@@ -4184,11 +4236,47 @@ const server = http.createServer(async (req, res) => {
 
     // ---------------- FRANCHISES / BOUTIQUES (reseau) ----------------
     // Liste : identite + URLs pretes a partager. Un manager ne voit QUE sa boutique.
+    // ---------------- KT_OFFICIELLE : boutiques officielles + releves de fin de mois (admin reseau) ----------------
+    if (path === '/api/boutiques/officielle' || path.indexOf('/api/deferred/') === 0) {
+      if (user.role !== 'admin') return send(res, 403, { error: 'Réservé à l\'administrateur réseau' });
+      if (req.method === 'POST' && path === '/api/boutiques/officielle') {
+        const b = await readJson(req); const id = String(b.id || '').trim().toLowerCase();
+        if (!boutiques[id]) return send(res, 404, { error: 'Boutique inconnue' });
+        if (b.officielle) boutiques[id].officielle = true; else delete boutiques[id].officielle;
+        persist();
+        return send(res, 200, { ok: true, id: id, officielle: !!boutiques[id].officielle });
+      }
+      if (req.method === 'GET' && path === '/api/deferred/statements') {
+        let ym = String(u.searchParams.get('ym') || '').trim(); if (!/^\d{4}-\d{2}$/.test(ym)) ym = royCurrentYm();
+        // Boutiques affichees : les officielles + celles qui ont deja des commandes a paiement differe ce mois-la.
+        const ids = boutiqueIds().filter((id) => ktOfficielle(id) || supplyOrders.some((o) => o.boutiqueId === id && o.deferredPay && o.status !== 'annulee' && (o.deferredYm || '') === ym));
+        const list = ids.map((id) => Object.assign(ktDeferredStatement(id, ym), { officielle: ktOfficielle(id) }));
+        const tot = list.reduce((a, x) => { a.stock += x.stock.ttc; a.royalties += x.royalties.ttc; a.reste += x.resteTtc; return a; }, { stock: 0, royalties: 0, reste: 0 });
+        Object.keys(tot).forEach((k) => { tot[k] = Math.round(tot[k] * 100) / 100; });
+        return send(res, 200, { ym: ym, mois: royMonthLabel(ym), currentYm: royCurrentYm(), statements: list, totals: tot, officielles: boutiqueIds().filter(ktOfficielle).length, kingbase: proPushConfigured() });
+      }
+      if (req.method === 'POST' && path === '/api/deferred/paid') {
+        const b = await readJson(req); const id = String(b.boutiqueId || '').trim().toLowerCase(); const ym = String(b.ym || '').trim();
+        if (!boutiques[id]) return send(res, 404, { error: 'Boutique inconnue' });
+        if (!/^\d{4}-\d{2}$/.test(ym)) return send(res, 400, { error: 'Mois invalide' });
+        if (b.paid === false) { if (boutiques[id].deferredPaid) delete boutiques[id].deferredPaid[ym]; }
+        else {
+          const stt = ktDeferredStatement(id, ym);
+          if (!stt.stock.count) return send(res, 400, { error: 'Aucune commande à régler sur ce mois' });
+          if (!boutiques[id].deferredPaid) boutiques[id].deferredPaid = {};
+          boutiques[id].deferredPaid[ym] = { at: new Date().toISOString(), by: user.name || 'admin', ttc: stt.stock.ttc, orders: stt.orders.map((o) => o.numero) };
+        }
+        persist();
+        return send(res, 200, { ok: true, statement: ktDeferredStatement(id, ym) });
+      }
+      return send(res, 404, { error: 'Route inconnue' });
+    }
+
     if (req.method === 'GET' && path === '/api/boutiques') {
       const all = boutiqueIds().map((id) => {
         const b = boutiques[id];
         const hasPass = !!(process.env['COMPTOIR_PASS_' + id.toUpperCase()] || (b.cred && b.cred.salt));
-        return { id: id, label: b.label || id, prefix: b.prefix || id.toUpperCase().slice(0, 4), seller: b.seller || SELLER_DEFAULT, motDePasseDefini: hasPass, email: b.email || '', pending: !!b.mustChangePw };
+        return { id: id, label: b.label || id, prefix: b.prefix || id.toUpperCase().slice(0, 4), seller: b.seller || SELLER_DEFAULT, motDePasseDefini: hasPass, email: b.email || '', pending: !!b.mustChangePw, officielle: !!b.officielle };
       });
       const list = user.role === 'admin' ? all : all.filter((b) => b.id === user.boutiqueId);
       return send(res, 200, { boutiques: list });
@@ -4224,6 +4312,9 @@ const server = http.createServer(async (req, res) => {
       if (b.password) rec.cred = makeStoredPass(b.password);             // (re)definir le mot de passe manager
       if (ex.email) rec.email = ex.email;                                // conserver l'e-mail rattache
       if (ex.mustChangePw) rec.mustChangePw = true;                      // conserver l'etat « 1re connexion en attente »
+      if (ex.officielle) rec.officielle = true;                          // KT_OFFICIELLE : conserver la mention « boutique Kingston »
+      if (ex.deferredPaid) rec.deferredPaid = ex.deferredPaid;           // KT_OFFICIELLE : conserver les releves regles
+      if (typeof b.officielle === 'boolean') { if (b.officielle) rec.officielle = true; else delete rec.officielle; }
       if (b.email != null) { const _em = String(b.email).trim(); if (_em && !ktValidEmail(_em)) return send(res, 400, { error: 'E-mail invalide.' }); rec.email = _em; }
       let tempPassword = null;
       if (b.password) { tempPassword = String(b.password); rec.mustChangePw = true; }                              // rec.cred deja defini ci-dessus : mot de passe temporaire a changer
@@ -4233,7 +4324,7 @@ const server = http.createServer(async (req, res) => {
       fb(id);                                                            // etat fiscal de la boutique
       rebuildAccounts();                                                 // compte manager cree/mis a jour
       persist();
-      const resp = { ok: true, boutique: { id: id, label: rec.label, prefix: rec.prefix, seller: rec.seller, email: rec.email || '', motDePasseDefini: !!(rec.cred || process.env['COMPTOIR_PASS_' + id.toUpperCase()]), pending: !!rec.mustChangePw } };
+      const resp = { ok: true, boutique: { id: id, label: rec.label, prefix: rec.prefix, seller: rec.seller, email: rec.email || '', motDePasseDefini: !!(rec.cred || process.env['COMPTOIR_PASS_' + id.toUpperCase()]), pending: !!rec.mustChangePw, officielle: !!rec.officielle } };
       if (tempPassword) resp.tempPassword = tempPassword;   // affiche UNE seule fois a l'admin, a communiquer au franchise
       return send(res, 200, resp);
     }
@@ -5338,6 +5429,8 @@ const server = http.createServer(async (req, res) => {
           if (wr && wr.order_id) { o.wooOrderId = wr.order_id; o.wooUrl = wr.admin_url || null; o.payUrl=null; o.wooStatus=wr.status||null;persist();try{await ktWooShipping(o,wr.pay_url);}catch(e){o.shippingError=e.message;}persist(); }
         }
       } catch (e) { o.wooError = String((e && e.message) || e); }
+      // KT_OFFICIELLE : boutique Kingston -> commande validee tout de suite, reglement au releve de fin de mois.
+      if (ktOfficielle(bId)) { ktDeferredValidate(o, user); await ktDeferredWoo(o); persist(); }
       return send(res, 201, { ok: true, order: o });
     }
     if (req.method === 'GET' && path === '/api/pro/orders') {
@@ -5356,7 +5449,7 @@ const server = http.createServer(async (req, res) => {
       const orders = supplyOrders.filter((o) => OPEN.indexOf(o.status) >= 0 && (!scope||o.boutiqueId===scope)).map((o) => {
         const since = o.paidAt || o.ts || now;
         const nItems = (o.items || []).reduce((a, it) => a + (it.qtyConfirmed != null ? it.qtyConfirmed : it.qty), 0);
-        return { id: o.id, numero: o.numero, boutiqueId: o.boutiqueId, label: (boutiques[o.boutiqueId] && boutiques[o.boutiqueId].label) || o.boutiqueId,
+        return { id: o.id, numero: o.numero, deferredPay: !!o.deferredPay, boutiqueId: o.boutiqueId, label: (boutiques[o.boutiqueId] && boutiques[o.boutiqueId].label) || o.boutiqueId,
           status: o.status, ts: o.ts || null, paidAt: o.paidAt || null, stepAt: o.stepAt || {}, ageMs: now - since,
           late: (o.status === 'envoyee' || o.status === 'preparation') && (now - since) > 48 * 3600 * 1000,
           nLines: (o.items || []).length, nItems: nItems, total: (o.totalConfirme != null ? o.totalConfirme : o.total), by: o.by || null,

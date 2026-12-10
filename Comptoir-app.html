@@ -4349,11 +4349,12 @@ function setPayMode(m){ PAY_MODE=(m==='auto')?'auto':'manuel'; try{ localStorage
       var passtag=b.motDePasseDefini?'<span class="tag tag-ok">accès défini</span>':'<span class="tag tag-low">mot de passe par défaut</span>';
       var emailtag=b.email?'<span class="tag tag-ok">✉ '+esc(b.email)+'</span>':'<span class="tag tag-low">e-mail non lié</span>';
       var pendtag=b.pending?'<span class="tag tag-low">1ʳᵉ connexion en attente</span>':'';
+      var offtag=b.officielle?'<span class="tag" style="background:#1d1a16;color:#e9c46a;border-color:#1d1a16">★ Boutique Kingston · paiement fin de mois</span>':'<span class="tag">Franchisé</span>';
       return '<div class="card" style="padding:16px;margin-bottom:12px">'+
         '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">'+
         '<div><div style="font-family:var(--serif);font-size:18px">'+esc(b.label||b.id)+'</div>'+
         '<div class="muted" style="font-size:12.5px;margin-top:2px">'+esc(s.name||'')+(s.city?' · '+esc(s.city):'')+' · préfixe factures <b>'+esc(b.prefix||'')+'</b></div></div>'+
-        '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-start">'+idtag+passtag+emailtag+pendtag+'</div></div>'+
+        '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-start">'+offtag+idtag+passtag+emailtag+pendtag+'</div></div>'+
         '<div style="margin-top:12px">'+
         franchUrlRow('Borne libre-service',base+'/borne?boutique='+encodeURIComponent(b.id))+
         franchUrlRow('Caisse / admin',base+'/')+
@@ -4362,6 +4363,7 @@ function setPayMode(m){ PAY_MODE=(m==='auto')?'auto':'manuel'; try{ localStorage
         '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-gold" data-act="enterfranch" data-id="'+esc(b.id)+'" data-label="'+esc(b.label||b.id)+'">Ouvrir l’espace</button>'+
         '<button class="btn" data-act="editfranch" data-id="'+esc(b.id)+'">Modifier l’identité / le mot de passe</button>'+
         '<button class="btn" data-act="resetfranchpw" data-id="'+esc(b.id)+'" data-label="'+esc(b.label||b.id)+'">Réinitialiser le mot de passe</button>'+
+        '<button class="btn" data-act="ktofficielle" data-id="'+esc(b.id)+'" data-label="'+esc(b.label||b.id)+'" data-on="'+(b.officielle?'1':'0')+'" title="Boutique appartenant à Kingston : commande son réassort sans payer, règlement au relevé de fin de mois">'+(b.officielle?'Repasser en franchisé':'Passer en boutique Kingston (paiement fin de mois)')+'</button>'+
         '<button class="btn" data-act="delfranch" data-id="'+esc(b.id)+'" data-label="'+esc(b.label||b.id)+'" style="color:#c0594a;border-color:#e3b4ab">Supprimer</button></div>'+
         '</div>';
     }).join('')||'<div class="muted" style="padding:14px">Aucune boutique pour le moment. Ajoute ta première franchise ci-dessus.</div>';
@@ -4906,6 +4908,13 @@ function ktSaveFranchiseLot(el){
     ktBindShipping();
   }
   function openProPayModal(o){
+    if(o&&o.deferredPay){ var nd=(o.items||[]).length;
+      openModal('<div style="text-align:center;padding:6px 6px 2px"><div style="font-size:40px;line-height:1">✅</div>'+
+        '<h3 style="margin:8px 0 2px;font-family:var(--serif)">Commande '+esc(o.numero||'')+' validée</h3>'+
+        '<div class="muted" style="font-size:13px;margin-bottom:4px">'+nd+' article'+(nd>1?'s':'')+' · Total '+eur2(o.totalConfirme!=null?o.totalConfirme:o.total)+'</div>'+
+        ktOrderShipping(o)+'<div style="font-size:13px;font-weight:700;margin:10px auto;max-width:380px">Boutique Kingston : aucun paiement à faire maintenant. La commande part en préparation et sera réglée avec le relevé de fin de mois.</div>'+
+        '<div style="margin-top:18px"><button class="btn btn-gold" data-act="closemodal">OK</button></div></div>');
+      return; }
     var hasPay=!!(o&&o.payUrl), n=(o.items||[]).length;
     openModal('<div style="text-align:center;padding:6px 6px 2px">'+
       '<div style="font-size:40px;line-height:1">🧾</div>'+
@@ -4919,7 +4928,7 @@ function ktSaveFranchiseLot(el){
       '<div style="margin-top:18px"><button class="btn" data-act="closemodal">Fermer</button></div>'+
     '</div>');
   }
-  function proStatusLabel(s){ return ({attente:'En attente de paiement',envoyee:'Payée · à préparer',preparation:'En préparation',preparee:'Terminée · prête',expediee:'Envoyée (La Poste)',retrait:'À récupérer sur place',recue:'Reçue ✓',annulee:'Annulée'})[s]||s; }
+  function proStatusLabel(s,o){ if(o&&o.deferredPay&&s==='envoyee')return 'Validée · à préparer'; return ({attente:'En attente de paiement',envoyee:'Payée · à préparer',preparation:'En préparation',preparee:'Terminée · prête',expediee:'Envoyée (La Poste)',retrait:'À récupérer sur place',recue:'Reçue ✓',annulee:'Annulée'})[s]||s; }
   // « il y a 2 j 4 h » / « il y a 35 min »
   function agoFr(ts){ if(!ts) return ''; var m=Math.max(0,Math.floor((Date.now()-ts)/60000)); if(m<60) return 'il y a '+m+' min'; var h=Math.floor(m/60); if(h<24) return 'il y a '+h+' h'+(m%60?' '+(m%60)+' min':''); var d=Math.floor(h/24); return 'il y a '+d+' j'+(h%24?' '+(h%24)+' h':''); }
   function fmtShortTs(ts){ var d=new Date(ts); return d.toLocaleDateString('fr-FR',{day:'2-digit',month:'2-digit'})+' '+d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}); }
@@ -5024,7 +5033,7 @@ function ktOrderStage(el){
       var tagcl = o.status==='recue'?'tag-ok':(o.status==='envoyee'?'tag-low':'');
       var statusCell = isAttente
         ? '<span class="tag tag-low">⏳ En attente de paiement</span>'
-        : '<span class="tag '+tagcl+'">'+proStatusLabel(o.status)+'</span>'+(o.wooPaid?' <span class="tag tag-ok" style="font-size:10px">payé ✓</span>':'');
+        : '<span class="tag '+tagcl+'">'+proStatusLabel(o.status,o)+'</span>'+(o.deferredPay?' <span class="tag" style="font-size:10px;background:#1d1a16;color:#e9c46a;border-color:#1d1a16">paiement fin de mois</span>':(o.wooPaid?' <span class="tag tag-ok" style="font-size:10px">payé ✓</span>':''));
       if((o.items||[]).some(function(it){return it.deferred&&it.deferred.state!=='received';}))statusCell+='<br><span class="tag tag-low">Livraison partielle · complément suivi</span>';
       var act;
       if(isAdmin){ var wooLink=o.wooUrl?'<a class="btn" href="'+esc(o.wooUrl)+'" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Ouvrir cette commande dans WooCommerce" style="text-decoration:none;margin-right:6px">🛒</a>':''; act=ktColissimoButton(o)+wooLink+'<button class="btn'+(o.status==='envoyee'?' btn-gold':'')+'" data-act="pro-open" data-id="'+o.id+'">'+(o.status==='recue'?'Voir ›':'Détails / lots ›')+'</button><div style="margin-top:8px">'+ktOrderActions(o,false)+'</div>'; }
@@ -5057,7 +5066,7 @@ function ktOrderStage(el){
     var foot='<button class="btn" data-act="closemodal">Fermer</button>'+(locked?'':(['envoyee','preparation','preparee'].includes(o.status)?'<button class="btn" data-act="kt-order-stage" data-id="'+o.id+'" data-stage="'+o.status+'" data-modal="1">Enregistrer les quantités et notes</button>':''));
     openModal('<div class="modal-h">Commande '+esc(o.numero)+' — '+esc(blabel)+'</div>'+
       '<div class="modal-b">'+ktProCss+ktOrderRail(o)+ktOrderNext(o)+ktOrderShipping(o)+kdOrderHtml(o)+ktOrderLineage(o)+
-      '<div class="muted" style="font-size:12.5px;margin-bottom:10px">Passée le '+(o.ts?new Date(o.ts).toLocaleString('fr-FR'):'—')+' · Statut <b>'+proStatusLabel(o.status)+'</b>'+(o.by?' · par '+esc(o.by):'')+'</div>'+
+      '<div class="muted" style="font-size:12.5px;margin-bottom:10px">Passée le '+(o.ts?new Date(o.ts).toLocaleString('fr-FR'):'—')+' · Statut <b>'+proStatusLabel(o.status,o)+(o.deferredPay?' · paiement fin de mois':'')+'</b>'+(o.by?' · par '+esc(o.by):'')+'</div>'+
       (locked?'':'<div class="muted" style="font-size:12px;margin-bottom:10px">Pour un produit à livrer plus tard, utilisez le suivi ci-dessus. Ajuste la quantité <b>envoyée</b> uniquement pour une réduction définitive — c\'est elle qui entrera dans le stock du franchisé à la réception. Ajoute une note par produit si besoin.</div>')+
       '<table class="tbl"><thead><tr><th>Produit</th><th style="text-align:center">Demandé</th><th>Envoyé</th><th>Réserve / note</th></tr></thead><tbody>'+rows+'</tbody></table>'+
       '<div class="fld" style="margin-top:12px"><label>Note générale pour le franchisé (optionnel)</label><textarea id="po-note" rows="2"'+(locked?' disabled':'')+' style="width:100%;padding:9px;border:1px solid var(--line);border-radius:10px;font-family:inherit" placeholder="ex. envoi partiel, reliquat la semaine prochaine">'+esc(o.note||'')+'</textarea></div>'+
@@ -6298,6 +6307,13 @@ function ktPosCommit(code){if(!ktPosPending)return;var x=ktPosPending,p=pById(x.
       var _rid=el.getAttribute('data-id');var _rlabel=el.getAttribute('data-label')||_rid;
       if(!confirm('Réinitialiser le mot de passe de « '+_rlabel+' » ?\nUn nouveau mot de passe temporaire sera généré (l\'ancien ne fonctionnera plus).'))return;
       apiPost('/api/boutiques',{id:_rid,regenPassword:true}).then(function(d){franchData.loading=false;franchData.loaded=false;loadFranchises();if(d&&d.tempPassword){showTempPass((d.boutique&&d.boutique.label)||_rlabel,_rid,d.tempPassword);}else{toast('Mot de passe réinitialisé');}}).catch(function(e){toast('Échec : '+(e.message||e));});
+      return;
+    }
+    if(a==='ktofficielle'){
+      if(!API.on){toast('Connecte-toi au serveur');return;}
+      var oid=el.getAttribute('data-id'),olab=el.getAttribute('data-label')||oid,oon=el.getAttribute('data-on')==='1';
+      if(!confirm(oon?('Repasser « '+olab+' » en franchisé ?\nSes prochaines commandes de réassort devront être payées à la commande.'):('Passer « '+olab+' » en boutique Kingston ?\nElle pourra commander son réassort sans payer : les commandes seront validées tout de suite et regroupées sur le relevé de fin de mois.')))return;
+      apiPost('/api/boutiques/officielle',{id:oid,officielle:!oon}).then(function(){franchData.loading=false;franchData.loaded=false;loadFranchises();toast(oon?'« '+olab+' » repasse en franchisé':'« '+olab+' » est maintenant une boutique Kingston');}).catch(function(e){toast('Échec : '+(e.message||e));});
       return;
     }
     if(a==='editfranch'){
@@ -7602,7 +7618,7 @@ function render(){var box=document.getElementById('kt-bc-view');if(!box)return;i
     if(!(d.orders||[]).length) h+='<div class="bempty">✓ Rien à préparer — toutes les commandes sont reçues.</div>';
     (d.orders||[]).forEach(function(o){
       h+='<div class="bo'+(o.late?' late':'')+'"><div>'
-        +'<div class="t"><span class="nm">'+esc2(o.label)+'</span><span class="num">'+esc2(o.numero)+'</span><span class="bpill '+esc2(o.status)+'">'+(PILL[o.status]||o.status)+'</span><span class="bage'+(o.late?' late':'')+'">commandée '+ago(o.ageMs)+(o.late?' ⚠️':'')+'</span>'+shipHtml(o)+'</div>'
+        +'<div class="t"><span class="nm">'+esc2(o.label)+'</span><span class="num">'+esc2(o.numero)+'</span><span class="bpill '+esc2(o.status)+'">'+(o.deferredPay&&o.status==='envoyee'?'À préparer · paiement fin de mois':(PILL[o.status]||o.status))+'</span><span class="bage'+(o.late?' late':'')+'">commandée '+ago(o.ageMs)+(o.late?' ⚠️':'')+'</span>'+shipHtml(o)+'</div>'
         +'<div class="bit"><span class="full">'+(o.items||[]).map(function(it){return it.qty+(it.unit==='g'?' g':'×')+' '+esc2(it.name);}).join(' · ')+'<span style="color:#9a9085"> — </span></span><span style="color:#9a9085">'+o.nLines+' ligne'+(o.nLines>1?'s':'')+(o.total>0?' · '+euro2(o.total):'')+'</span> <button class="blink tog" data-act="kt-bc-items">voir les articles</button></div>'
         +(o.customerNote?'<div class="bnote">💬 Franchisé : '+esc2(o.customerNote)+'</div>':'')
         +(o.note?'<div class="bnote">📝 '+esc2(o.note)+'</div>':'')
@@ -7941,5 +7957,95 @@ return {host:host,open:function(next,id){if(busy||draft||!host.isConnected)retur
 }
 })();</script>
 
+<script>/* ===== KT_OFFICIELLE : onglet « Relevés fin de mois » (boutiques officielles Kingston) — admin réseau ===== */
+(function(){
+  if(window.__ktRelTimer){ try{clearInterval(window.__ktRelTimer);}catch(e){} }
+  var old=document.getElementById('kt-rel-nav'); if(old) old.remove();
+  if(!document.getElementById('kt-rel-css')){
+    var st=document.createElement('style'); st.id='kt-rel-css';
+    st.textContent='#kt-rel-view{max-width:980px}#kt-rel-view .rl-head{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:16px}#kt-rel-view h1{font-family:var(--serif,Georgia,serif);font-size:26px;margin:0 0 4px}#kt-rel-view .rl-sub{color:#8a8475;font-size:13px;max-width:620px;line-height:1.45}#kt-rel-view .rl-month{display:flex;align-items:center;gap:8px}#kt-rel-view .rl-month b{min-width:150px;text-align:center;font-size:15px;text-transform:capitalize}#kt-rel-view .rl-b{border:1px solid #d8d0c2;background:#fff;border-radius:9px;padding:8px 13px;font:inherit;font-size:13px;cursor:pointer;color:#2b2620}#kt-rel-view .rl-b:hover{border-color:#b5872f}#kt-rel-view .rl-b.gold{background:#b5872f;border-color:#b5872f;color:#fff;font-weight:700}#kt-rel-view .rl-b.link{border:none;background:none;color:#8a8475;text-decoration:underline;padding:4px 2px}#kt-rel-view .rl-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:16px}#kt-rel-view .rl-kpi{background:#fff;border:1px solid #e6e0d6;border-radius:12px;padding:12px 14px}#kt-rel-view .rl-kpi span{display:block;font-size:11.5px;color:#8a8475;text-transform:uppercase;letter-spacing:.04em}#kt-rel-view .rl-kpi b{font-size:20px;font-variant-numeric:tabular-nums}#kt-rel-view .rl-card{background:#fff;border:1px solid #e6e0d6;border-radius:14px;padding:16px;margin-bottom:14px}#kt-rel-view .rl-top{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start}#kt-rel-view .rl-name{font-family:var(--serif,Georgia,serif);font-size:19px}#kt-rel-view .rl-tag{display:inline-block;border-radius:999px;padding:3px 10px;font-size:11.5px;font-weight:700}#kt-rel-view .rl-tag.ok{background:#e7f6ec;color:#1a7f37}#kt-rel-view .rl-tag.due{background:#fbf3df;color:#b07d10}#kt-rel-view .rl-tag.warn{background:#fbe9e6;color:#b4452f}#kt-rel-view .rl-tag.off{background:#f1ede6;color:#8a8475}#kt-rel-view .rl-scroll{overflow-x:auto;margin-top:12px}#kt-rel-view table{width:100%;border-collapse:collapse;font-size:13px;min-width:520px}#kt-rel-view th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:#8a8475;font-weight:600;padding:6px 8px;border-bottom:1px solid #e6e0d6}#kt-rel-view td{padding:8px;border-bottom:1px solid #f1ede6;vertical-align:top}#kt-rel-view td.n,#kt-rel-view th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}#kt-rel-view .rl-items{color:#8a8475;font-size:12px;margin-top:3px;line-height:1.4}#kt-rel-view .rl-sum{display:grid;grid-template-columns:1fr auto;gap:5px 18px;margin-top:12px;font-size:13.5px;max-width:420px;margin-left:auto}#kt-rel-view .rl-sum .v{text-align:right;font-variant-numeric:tabular-nums}#kt-rel-view .rl-sum .t{font-weight:700;font-size:15px;border-top:1px solid #d8d0c2;padding-top:6px}#kt-rel-view .rl-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:12px;align-items:center}#kt-rel-view .rl-empty{border:1px dashed #d8d0c2;border-radius:12px;padding:18px;color:#8a8475;font-size:13.5px;line-height:1.5;background:#fff}#kt-rel-view .rl-note{font-size:12px;color:#8a8475}@media(max-width:640px){#kt-rel-view .rl-kpis{grid-template-columns:1fr}}';
+    document.head.appendChild(st);
+  }
+  var ST={ym:null,data:null,loading:false,err:''};
+  function ses(){ try{return JSON.parse(localStorage.getItem('kt_session')||'null')||{};}catch(e){return {};} }
+  function tok(){ var t=localStorage.getItem('kt_session')||''; try{var o=JSON.parse(t);return o.token||t;}catch(e){return t;} }
+  function api(p,body){ return fetch(p,{method:body?'POST':'GET',headers:Object.assign({'x-comptoir-token':tok()},body?{'Content-Type':'application/json'}:{}),body:body?JSON.stringify(body):undefined}).then(function(r){return r.json().then(function(j){return {s:r.status,j:j};}).catch(function(){return {s:r.status,j:{}};});}); }
+  function esc(v){ return String(v==null?'':v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+  function eur(n){ return (Math.round((Number(n)||0)*100)/100).toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2})+' €'; }
+  function dfr(iso){ try{return new Date(iso).toLocaleDateString('fr-FR',{day:'2-digit',month:'2-digit',year:'numeric'});}catch(e){return '';} }
+  function shift(ym,k){ var y=+ym.slice(0,4),m=+ym.slice(5,7)-1+k; var d=new Date(Date.UTC(y,m,1)); return d.getUTCFullYear()+'-'+('0'+(d.getUTCMonth()+1)).slice(-2); }
+  var STAT={envoyee:'À préparer',preparation:'En préparation',preparee:'Prête',expediee:'Expédiée',retrait:'À récupérer',recue:'Reçue'};
+  function load(){ ST.loading=true; ST.err=''; render(); api('/api/deferred/statements'+(ST.ym?('?ym='+encodeURIComponent(ST.ym)):'')).then(function(r){ ST.loading=false; if(r.s!==200){ST.err=(r.j&&r.j.error)||'Chargement impossible';ST.data=null;}else{ST.data=r.j;ST.ym=r.j.ym;} render(); }).catch(function(){ ST.loading=false; ST.err='Connexion indisponible. Réessaie.'; render(); }); }
+  function card(x){
+    var paid=x.stock.paid, hasOrders=x.stock.count>0;
+    var tag=!hasOrders&&!(x.royalties.ttc>0)?'<span class="rl-tag off">Rien à régler</span>':(x.resteTtc>0?'<span class="rl-tag due">Reste à régler · '+eur(x.resteTtc)+'</span>':'<span class="rl-tag ok">✓ Réglé</span>');
+    var rows=x.orders.map(function(o){
+      var items=(o.items||[]).map(function(it){return esc(it.qty)+' '+esc(it.unit||'')+' × '+esc(it.name);}).join(' · ');
+      return '<tr><td><b>'+esc(o.numero)+'</b><div class="rl-note">'+dfr(o.date)+(o.by?' · '+esc(o.by):'')+'</div></td><td>'+esc(STAT[o.status]||o.status)+(o.wooSynced?'':'<div><span class="rl-tag warn" title="'+esc(o.wooError||'')+'">kingbase non synchronisé</span></div>')+'<div class="rl-items">'+items+'</div></td><td class="n">'+(o.ht!=null?eur(o.ht):'—')+'</td><td class="n">'+eur(o.ttc)+'</td></tr>';
+    }).join('');
+    var table=hasOrders?'<div class="rl-scroll"><table><thead><tr><th>Commande</th><th>Stocks pris</th><th class="n">HT</th><th class="n">TTC</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<div class="rl-note" style="margin-top:10px">Aucune commande de réassort sur ce mois.</div>';
+    var roy=x.royalties, royState=roy.paid?'<span class="rl-tag ok">réglée</span>':(roy.ttc>0?'<span class="rl-tag due">à régler</span>':'');
+    var sum='<div class="rl-sum">'+
+      '<div>Stocks pris ('+x.stock.count+' commande'+(x.stock.count>1?'s':'')+') '+(hasOrders?(paid?'<span class="rl-tag ok">réglé le '+dfr(paid.at)+'</span>':'<span class="rl-tag due">à régler</span>'):'')+'</div><div class="v">'+eur(x.stock.ttc)+'</div>'+
+      '<div>Redevance '+esc(x.mois)+' ('+esc(roy.rate)+' % de '+eur(roy.caHT)+' HT'+(roy.invoice?' · '+esc(roy.invoice):(roy.closed?'':' · mois en cours'))+') '+royState+'</div><div class="v">'+eur(roy.ttc)+'</div>'+
+      '<div class="t">Total du mois TTC</div><div class="v t">'+eur(x.totalTtc)+'</div>'+
+      '</div>';
+    var act='<div class="rl-actions"><button class="rl-b" data-act="rel-print" data-id="'+esc(x.boutiqueId)+'">Imprimer le relevé</button>'+
+      (hasOrders?(paid?'<button class="rl-b link" data-act="rel-unpaid" data-id="'+esc(x.boutiqueId)+'">Annuler le règlement</button>':'<button class="rl-b gold" data-act="rel-paid" data-id="'+esc(x.boutiqueId)+'">Marquer les stocks réglés · '+eur(x.stock.ttc)+'</button>'):'')+'</div>'+
+      (roy.ttc>0&&!roy.paid?'<div class="rl-note" style="text-align:right;margin-top:6px">La redevance se règle et se valide dans l’onglet Royalties.</div>':'');
+    return '<div class="rl-card"><div class="rl-top"><div><div class="rl-name">'+esc(x.label)+'</div>'+(x.officielle?'':'<div class="rl-note">N’est plus marquée « boutique Kingston » — relevé conservé pour ce mois.</div>')+'</div>'+tag+'</div>'+table+sum+act+'</div>';
+  }
+  function render(){
+    var box=document.getElementById('kt-rel-view'); if(!box) return;
+    var d=ST.data, ym=ST.ym||(d&&d.ym)||'';
+    var head='<div class="rl-head"><div><h1>Relevés fin de mois</h1><div class="rl-sub">Boutiques officielles Kingston : elles commandent leur réassort sans payer à la commande. Ici, pour chaque mois, les stocks pris et la redevance à régler par boutique.</div></div>'+
+      '<div class="rl-month"><button class="rl-b" data-act="rel-prev" aria-label="Mois précédent">‹</button><b>'+esc(d?d.mois:'')+'</b><button class="rl-b" data-act="rel-next" aria-label="Mois suivant"'+(d&&ym>=d.currentYm?' disabled style="opacity:.4;cursor:default"':'')+'>›</button></div></div>';
+    if(ST.loading&&!d){ box.innerHTML=head+'<div class="rl-note">Chargement…</div>'; return; }
+    if(ST.err){ box.innerHTML=head+'<div class="rl-empty">'+esc(ST.err)+' <button class="rl-b" data-act="rel-reload">Réessayer</button></div>'; return; }
+    if(!d){ box.innerHTML=head; return; }
+    var body='';
+    if(!d.statements.length){ body='<div class="rl-empty"><b>Aucune boutique officielle pour le moment.</b><br>Dans l’onglet Franchisés, ouvre la fiche d’une boutique qui appartient à Kingston et clique « Passer en boutique Kingston (paiement fin de mois) ». Ses commandes de réassort apparaîtront ici.</div>'; }
+    else{
+      body='<div class="rl-kpis"><div class="rl-kpi"><span>Stocks pris</span><b>'+eur(d.totals.stock)+'</b></div><div class="rl-kpi"><span>Redevances</span><b>'+eur(d.totals.royalties)+'</b></div><div class="rl-kpi"><span>Reste à régler</span><b>'+eur(d.totals.reste)+'</b></div></div>'+
+        (d.kingbase?'':'<div class="rl-empty" style="margin-bottom:14px">La connexion à kingbase.fr n’est pas configurée sur ce serveur : les commandes sont validées dans Kingtools mais ne sont pas passées en traitement côté kingbase.</div>')+
+        d.statements.map(card).join('');
+    }
+    box.innerHTML=head+body;
+  }
+  function printOne(id){
+    var d=ST.data; if(!d) return; var x=(d.statements||[]).filter(function(s){return s.boutiqueId===id;})[0]; if(!x) return;
+    var rows=x.orders.map(function(o){ var items=(o.items||[]).map(function(it){return '<tr class="it"><td></td><td>'+esc(it.name)+'</td><td class="n">'+esc(it.qty)+' '+esc(it.unit||'')+'</td><td class="n">'+(it.lineTotal!=null?eur(it.lineTotal):'')+'</td></tr>';}).join('');
+      return '<tr class="o"><td>'+esc(o.numero)+'<br><small>'+dfr(o.date)+'</small></td><td>Commande de réassort'+(o.port?' <small>(dont port '+eur(o.port)+' HT)</small>':'')+'</td><td class="n">'+(o.ht!=null?eur(o.ht)+' HT':'')+'</td><td class="n"><b>'+eur(o.ttc)+'</b></td></tr>'+items; }).join('')||'<tr><td colspan="4">Aucune commande de réassort sur ce mois.</td></tr>';
+    var roy=x.royalties, paid=x.stock.paid;
+    var html='<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Relevé '+esc(x.label)+' — '+esc(x.mois)+'</title><style>body{font-family:Helvetica,Arial,sans-serif;color:#1d1a16;margin:32px;font-size:13px}h1{font-size:22px;margin:0 0 2px}h2{font-size:13px;font-weight:400;color:#666;margin:0 0 22px}table{width:100%;border-collapse:collapse}th{text-align:left;font-size:11px;text-transform:uppercase;color:#666;border-bottom:1.5px solid #1d1a16;padding:6px}td{padding:6px;border-bottom:1px solid #ddd;vertical-align:top}tr.it td{border-bottom:none;color:#555;font-size:12px;padding:2px 6px}tr.o td{border-top:1px solid #999}.n{text-align:right;white-space:nowrap}small{color:#666}.sum{margin:22px 0 0 auto;width:340px}.sum td{border:none;padding:4px 6px}.sum tr.t td{border-top:1.5px solid #1d1a16;font-weight:700;font-size:15px}.foot{margin-top:28px;font-size:11px;color:#666;line-height:1.5}</style></head><body>'+
+      '<h1>Relevé de fin de mois — '+esc(x.label)+'</h1><h2>'+esc(x.mois)+' · boutique Kingston, règlement en fin de mois · édité le '+dfr(new Date().toISOString())+'</h2>'+
+      '<table><thead><tr><th>Commande</th><th>Détail des stocks pris</th><th class="n">Quantité / HT</th><th class="n">Montant TTC</th></tr></thead><tbody>'+rows+'</tbody></table>'+
+      '<table class="sum"><tr><td>Stocks pris ('+x.stock.count+' commande'+(x.stock.count>1?'s':'')+')'+(paid?' — réglé le '+dfr(paid.at):'')+'</td><td class="n">'+eur(x.stock.ttc)+'</td></tr>'+
+      '<tr><td>Redevance '+esc(x.mois)+' ('+esc(roy.rate)+' % de '+eur(roy.caHT)+' HT)'+(roy.invoice?' — facture '+esc(roy.invoice):'')+(roy.paid?' — réglée':'')+'</td><td class="n">'+eur(roy.ttc)+'</td></tr>'+
+      '<tr class="t"><td>Total du mois TTC</td><td class="n">'+eur(x.totalTtc)+'</td></tr><tr><td>Reste à régler</td><td class="n">'+eur(x.resteTtc)+'</td></tr></table>'+
+      '<div class="foot">Ce relevé récapitule les commandes du mois ; il ne remplace pas les factures. Les factures de réassort sont émises par kingbase.fr pour chaque commande, la facture de redevance par le réseau.'+(roy.closed?'':' Mois en cours : la redevance est provisoire tant que le mois n’est pas terminé.')+'</div>'+
+      '<script>setTimeout(function(){try{window.print()}catch(e){}},400);<\/script></body></html>';
+    var w=window.open('','_blank'); if(!w){ alert('Autorise les pop-ups pour afficher le relevé.'); return; }
+    w.document.open(); w.document.write(html); w.document.close();
+  }
+  function onClick(ev){
+    var t=ev.target.closest?ev.target.closest('[data-act]'):null; if(!t||t.disabled) return; var a=t.getAttribute('data-act'), id=t.getAttribute('data-id');
+    if(a==='rel-prev'){ ST.ym=shift(ST.ym,-1); ST.data=null; load(); return; }
+    if(a==='rel-next'){ ST.ym=shift(ST.ym,1); ST.data=null; load(); return; }
+    if(a==='rel-reload'){ load(); return; }
+    if(a==='rel-print'){ printOne(id); return; }
+    if(a==='rel-paid'||a==='rel-unpaid'){
+      var x=((ST.data&&ST.data.statements)||[]).filter(function(s){return s.boutiqueId===id;})[0]; if(!x) return;
+      if(!confirm(a==='rel-paid'?('Marquer les stocks de '+x.mois+' comme réglés pour « '+x.label+' » ('+eur(x.stock.ttc)+') ?'):('Annuler le règlement des stocks de '+x.mois+' pour « '+x.label+' » ?'))) return;
+      t.disabled=true;
+      api('/api/deferred/paid',{boutiqueId:id,ym:ST.ym,paid:a==='rel-paid'}).then(function(r){ if(r.s!==200){ alert((r.j&&r.j.error)||'Échec'); } load(); }).catch(function(){ alert('Connexion indisponible. Réessaie.'); load(); });
+      return;
+    }
+  }
+  function openView(){ var sv=document.querySelector('main.main section.view'); if(!sv)return; document.querySelectorAll('#side .nav-item').forEach(function(n){n.classList.remove('active');}); var nv=document.getElementById('kt-rel-nav'); if(nv)nv.classList.add('active'); var tt=document.querySelector('main.main .top-title'); if(tt)tt.textContent='Relevés fin de mois'; sv.innerHTML='<div id="kt-rel-view"></div>'; document.getElementById('kt-rel-view').addEventListener('click',onClick); ST.data=null; load(); }
+  window.__ktRelOpen=openView;
+  function ensureNav(){ var nav=document.querySelector('#side nav.nav'); if(!nav) return; var ex=document.getElementById('kt-rel-nav'); if(ses().role!=='admin'){ if(ex)ex.remove(); return; } if(ex) return; var after=document.getElementById('kt-roy-nav')||document.getElementById('nav-franchises'); var item=document.createElement('div'); item.className='nav-item'; item.id='kt-rel-nav'; item.innerHTML='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg> Relevés fin de mois'; item.addEventListener('click',function(ev){ev.stopPropagation();openView();}); if(after&&after.nextSibling){nav.insertBefore(item,after.nextSibling);}else{nav.appendChild(item);} }
+  window.__ktRelTimer=setInterval(ensureNav,1000); ensureNav();
+})();</script>
 </body>
 </html>
