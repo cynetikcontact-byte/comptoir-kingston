@@ -129,7 +129,7 @@
 
   // ---- Rendu ----
   function cardHtml(o){
-    var items=(o.items||[]).map(function(it){return '<div class="it"><span class="q">'+(it.qty||1)+'×</span><span>'+esc(it.name)+(it.detail?' <span class="d">'+esc(it.detail)+'</span>':'')+'</span></div>';}).join('');
+    var items=(o.items||[]).map(function(it){return '<div class="it"><span class="q">'+esc(String(it.qty||1))+'×</span><span>'+esc(it.name)+(it.detail?' <span class="d">'+esc(it.detail)+'</span>':'')+'</span></div>';}).join('');
     var who=o.customerRef?'<div class="who">Client : '+esc(o.customerRef)+'</div>':'';
     var act='';
     if(o.status==='nouveau') act='<button class="act new" data-id="'+o.id+'" data-next="preparation">Préparer →</button>';

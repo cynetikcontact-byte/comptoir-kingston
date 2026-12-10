@@ -2989,7 +2989,8 @@ var qrcode = function() {
   var LOCAL_SNAPSHOT=null;
   function apiHeaders(){return {'content-type':'application/json','x-comptoir-token':API.token};}
   function apiGet(path){return fetch(API.base+path,{headers:apiHeaders()}).then(function(r){if(r.status===401){handleAuthFail();throw new Error('HTTP 401');}if(!r.ok)throw new Error('HTTP '+r.status);return r.json();});}
-  function apiPost(path,body){return fetch(API.base+path,{method:'POST',headers:apiHeaders(),body:JSON.stringify(body)}).then(function(r){if(r.status===401){handleAuthFail();throw new Error('HTTP 401');}return r.json().catch(function(){return {};}).then(function(d){if(!r.ok)throw new Error(d.error||('HTTP '+r.status));return d;});});}
+  function apiPost(path,body){var _ac=null,_tm=null;if(path==='/api/sales'&&window.AbortController){_ac=new AbortController();_tm=setTimeout(function(){try{_ac.abort();}catch(e){}},25000);}
+    return fetch(API.base+path,{method:'POST',headers:apiHeaders(),body:JSON.stringify(body),signal:_ac?_ac.signal:undefined}).then(function(r){if(_tm)clearTimeout(_tm);return r;},function(e){if(_tm)clearTimeout(_tm);if(e&&e.name==='AbortError')throw new Error('Délai dépassé : le serveur ne répond pas. Réessaie (la vente ne sera pas comptée deux fois).');throw e;}).then(function(r){if(r.status===401){handleAuthFail();throw new Error('HTTP 401');}return r.json().catch(function(){return {};}).then(function(d){if(!r.ok)throw new Error(d.error||('HTTP '+r.status));return d;});});}
   function apiDelete(path){return fetch(API.base+path,{method:'DELETE',headers:apiHeaders()}).then(function(r){if(r.status===401){handleAuthFail();throw new Error('HTTP 401');}return r.json().catch(function(){return {};}).then(function(d){if(!r.ok)throw new Error(d.error||('HTTP '+r.status));return d;});});}
   // Convertit un produit renvoye par le serveur en produit local (photo, packs, desc, stock, perso).
   function mapServerProduct(p){
@@ -3026,7 +3027,7 @@ var qrcode = function() {
     }).then(function(data){
       products=(data.products||[]).map(mapServerProduct);st.categories=data.categories||[];st.posOrder=(data.posOrder&&typeof data.posOrder==='object')?data.posOrder:{};
       API.on=true;render();loadLoyaltyRate();loadCompany();ktTraceHash();toast('Connecté au serveur — fidélité et produits en direct');
-    }).catch(function(){API.on=false;});
+    }).catch(function(){API.on=false;if(st.user&&st.user.token&&!window.__ktReconnect){window.__ktReconnect=setTimeout(function(){window.__ktReconnect=null;if(!API.on&&st.user&&st.user.token)autoConnect();},5000);}});
   }
   var _paying=false;   // SECURITE anti-double-encaissement : bloque un 2e envoi tant qu'un paiement est en cours
   function finalizeSaleApi(method){
@@ -4077,7 +4078,7 @@ function setPayMode(m){ PAY_MODE=(m==='auto')?'auto':'manuel'; try{ localStorage
   function bqLabel(id){return {aix:'Aix',marseille:'Marseille',avignon:'Avignon'}[id]||boutiqueName(id);}
   function cmdAgo(ts){var m=Math.floor((Date.now()-ts)/60000);return m<1?'à l’instant':(m+' min');}
   function cmdCard(o){
-    var items=(o.items||[]).map(function(it){return '<div style="font-size:13px;display:flex;gap:6px"><span style="color:var(--gold);font-weight:700;min-width:22px">'+(it.qty||1)+'×</span><span>'+esc(it.name)+(it.detail?' <span class="muted">'+esc(it.detail)+'</span>':'')+'</span></div>';}).join('');
+    var items=(o.items||[]).map(function(it){return '<div style="font-size:13px;display:flex;gap:6px"><span style="color:var(--gold);font-weight:700;min-width:22px">'+esc(String(it.qty||1))+'×</span><span>'+esc(it.name)+(it.detail?' <span class="muted">'+esc(it.detail)+'</span>':'')+'</span></div>';}).join('');
     var act='';
     if(o.status==='nouveau')act='<button class="btn btn-gold" style="padding:6px 11px;font-size:12px" data-act="ostatus" data-id="'+o.id+'" data-next="preparation">Préparer →</button>';
     else if(o.status==='preparation')act='<button class="btn btn-gold" style="padding:6px 11px;font-size:12px" data-act="ostatus" data-id="'+o.id+'" data-next="prete">Prête →</button>';
@@ -5769,6 +5770,7 @@ function ktPosCommit(code){if(!ktPosPending)return;var x=ktPosPending,p=pById(x.
   }
   function finalizeSale(method){
     if(API.on){finalizeSaleApi(method);return;}
+    if(st.user&&st.user.token){toast('Serveur injoignable : vente NON enregistrée. Vérifie la connexion puis réessaie.');try{autoConnect();}catch(e){}return;}
     if(st.cart.some(function(l){return l.lotCode!=null;})){toast('Reconnecte la caisse au serveur pour encaisser les lots tracés.');return;}
     if(!st.cart.length)return;
     var total=cartTotal();var disc=Math.round((cartBrut()-total)*100)/100;var usedPts=st.redeemPts||0;
@@ -7981,15 +7983,15 @@ return {host:host,open:function(next,id){if(busy||draft||!host.isConnected)retur
     var tag=!hasOrders?'<span class="rl-tag off">Rien à régler</span>':(x.resteTtc>0?'<span class="rl-tag due">Reste à régler · '+eur(x.resteTtc)+'</span>':'<span class="rl-tag ok">✓ Réglé</span>');
     var rows=x.orders.map(function(o){
       var items=(o.items||[]).map(function(it){return esc(it.qty)+' '+esc(it.unit||'')+' × '+esc(it.name);}).join(' · ');
-      return '<tr><td><b>'+esc(o.numero)+'</b><div class="rl-note">'+dfr(o.date)+(o.by?' · '+esc(o.by):'')+'</div></td><td>'+esc(STAT[o.status]||o.status)+(o.wooSynced?'':'<div><span class="rl-tag warn" title="'+esc(o.wooError||'')+'">kingbase non synchronisé</span></div>')+'<div class="rl-items">'+items+'</div></td><td class="n">'+(o.ht!=null?eur(o.ht):'—')+'</td><td class="n">'+eur(o.ttc)+'</td></tr>';
+      return '<tr><td><b>'+esc(o.numero)+'</b><div class="rl-note">'+dfr(o.date)+(o.by?' · '+esc(o.by):'')+'</div></td><td>'+esc(STAT[o.status]||o.status)+(o.wooSynced?'':'<div><span class="rl-tag warn" title="'+esc(o.wooError||'')+'">kingbase non synchronisé</span></div>')+'<div class="rl-items">'+items+'</div>'+(o.status==='envoyee'?'<button class="rl-b link" data-act="rel-cancel" data-order="'+esc(o.id)+'" data-num="'+esc(o.numero)+'">Annuler la commande</button>':'')+'</td><td class="n">'+(o.ht!=null?eur(o.ht):'—')+'</td><td class="n">'+eur(o.ttc)+'</td></tr>';
     }).join('');
     var table=hasOrders?'<div class="rl-scroll"><table><thead><tr><th>Commande</th><th>Stocks pris</th><th class="n">HT</th><th class="n">TTC</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<div class="rl-note" style="margin-top:10px">Aucune commande de réassort sur ce mois.</div>';
     var sum='<div class="rl-sum">'+
-      '<div>Stocks pris ('+x.stock.count+' commande'+(x.stock.count>1?'s':'')+') '+(hasOrders?(paid?'<span class="rl-tag ok">réglé le '+dfr(paid.at)+'</span>':'<span class="rl-tag due">à régler</span>'):'')+'</div><div class="v">'+eur(x.stock.ttc)+'</div>'+
+      '<div>Stocks pris ('+x.stock.count+' commande'+(x.stock.count>1?'s':'')+') '+(hasOrders?(paid?(x.resteTtc>0?'<span class="rl-tag due">'+eur(paid.ttc)+' réglés le '+dfr(paid.at)+'</span>':'<span class="rl-tag ok">réglé le '+dfr(paid.at)+'</span>'):'<span class="rl-tag due">à régler</span>'):'')+'</div><div class="v">'+eur(x.stock.ttc)+'</div>'+
       '<div class="t">Total du mois TTC</div><div class="v t">'+eur(x.totalTtc)+'</div>'+
       '</div>';
     var act='<div class="rl-actions"><button class="rl-b" data-act="rel-print" data-id="'+esc(x.boutiqueId)+'">Imprimer le relevé</button>'+
-      (hasOrders?(paid?'<button class="rl-b link" data-act="rel-unpaid" data-id="'+esc(x.boutiqueId)+'">Annuler le règlement</button>':'<button class="rl-b gold" data-act="rel-paid" data-id="'+esc(x.boutiqueId)+'">Marquer les stocks réglés · '+eur(x.stock.ttc)+'</button>'):'')+'</div>';
+      (hasOrders?((paid?'<button class="rl-b link" data-act="rel-unpaid" data-id="'+esc(x.boutiqueId)+'">Annuler le règlement</button>':'')+(x.resteTtc>0?'<button class="rl-b gold" data-act="rel-paid" data-id="'+esc(x.boutiqueId)+'">'+(paid?'Marquer le complément réglé · ':'Marquer les stocks réglés · ')+eur(x.resteTtc)+'</button>':'')):'')+'</div>';
     return '<div class="rl-card"><div class="rl-top"><div><div class="rl-name">'+esc(x.label)+'</div>'+(x.officielle?'':'<div class="rl-note">N’est plus marquée « boutique Kingston » — relevé conservé pour ce mois.</div>')+'</div>'+tag+'</div>'+table+sum+act+'</div>';
   }
   function render(){
@@ -8030,6 +8032,7 @@ return {host:host,open:function(next,id){if(busy||draft||!host.isConnected)retur
     if(a==='rel-next'){ ST.ym=shift(ST.ym,1); ST.data=null; load(); return; }
     if(a==='rel-reload'){ load(); return; }
     if(a==='rel-print'){ printOne(id); return; }
+    if(a==='rel-cancel'){ var oid=t.getAttribute('data-order'),onum=t.getAttribute('data-num'); if(!confirm('Annuler la commande '+onum+' ?\nLe stock réservé est rendu à l’entrepôt et la commande est annulée sur kingbase.')) return; t.disabled=true; api('/api/pro/orders/'+encodeURIComponent(oid)+'/cancel',{}).then(function(r){ if(r.s!==200){ alert((r.j&&r.j.error)||'Échec'); } load(); }).catch(function(){ alert('Connexion indisponible. Réessaie.'); load(); }); return; }
     if(a==='rel-paid'||a==='rel-unpaid'){
       var x=((ST.data&&ST.data.statements)||[]).filter(function(s){return s.boutiqueId===id;})[0]; if(!x) return;
       if(!confirm(a==='rel-paid'?('Marquer les stocks de '+x.mois+' comme réglés pour « '+x.label+' » ('+eur(x.stock.ttc)+') ?'):('Annuler le règlement des stocks de '+x.mois+' pour « '+x.label+' » ?'))) return;

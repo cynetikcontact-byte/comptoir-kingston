@@ -208,7 +208,7 @@ function rebuildAccounts() {
 }
 rebuildAccounts();
 function checkPass(user, pass) {
-  const c = credentials[user]; if (!c) return false;
+  const c = (typeof user === 'string' && Object.prototype.hasOwnProperty.call(credentials, user)) ? credentials[user] : null; if (!c || !(c.stored || c.hash)) return false;
   if (c.stored) return verifyStoredPass(c.stored, pass);
   const a = hashPass(pass); return a.length === c.hash.length && crypto.timingSafeEqual(a, c.hash);
 }
@@ -1972,11 +1972,18 @@ setInterval(() => {
   }
 }, 10 * 60 * 1000).unref();
 
+const KT_BODY_MAX = 8 * 1024 * 1024;   // KT_DURCI : 8 Mo max par requete (photo produit 4 Mo en base64 comprise)
+// Limiteur simple en memoire : au plus `max` evenements par `windowMs` pour une cle (IP, compte...).
+const ktRateMap = new Map();
+function ktRateHit(key, max, windowMs) { const now = Date.now(); let e = ktRateMap.get(key); if (!e || now - e.first > windowMs) e = { n: 0, first: now }; e.n++; ktRateMap.set(key, e); return e.n > max; }
+function ktRateOver(key, max, windowMs) { const e = ktRateMap.get(key); return !!(e && Date.now() - e.first <= windowMs && e.n >= max); }
+setInterval(() => { const now = Date.now(); for (const [k, e] of ktRateMap) { if (now - e.first > 3600000) ktRateMap.delete(k); } }, 10 * 60 * 1000).unref();
 function readJson(req) {
   return new Promise((resolve) => {
-    let d = '';
-    req.on('data', (c) => { d += c; });
-    req.on('end', () => { try { resolve(d ? JSON.parse(d) : {}); } catch (e) { resolve({}); } });
+    let d = '', n = 0, tooBig = false;
+    req.on('data', (c) => { if (tooBig) return; n += c.length; if (n > KT_BODY_MAX) { tooBig = true; d = ''; return; } d += c; });
+    req.on('error', () => resolve({}));
+    req.on('end', () => { if (tooBig) return resolve({}); try { const j = d ? JSON.parse(d) : {}; resolve(j && typeof j === 'object' ? j : {}); } catch (e) { resolve({}); } });
   });
 }
 
@@ -2017,7 +2024,7 @@ function invoiceEmailHtml(inv) {
     + '<div style="display:flex;justify-content:space-between;font-size:13px;color:#555;margin-top:4px"><span>Règlement</span><span>' + E(inv.payment || 'Carte') + '</span></div>'
     + '<div style="margin-top:18px;font-size:11px;color:#999">'
     + (sl.siren && sl.siren !== '000000000' ? 'SIREN ' + E(sl.siren) : '') + (sl.vat && sl.vat !== 'FR00000000000' ? ' · TVA ' + E(sl.vat) : '')
-    + '<br>Caisse certifiée NF525 — données inaltérables.' + (inv.seal ? '<br>Sceau : ' + E(String(inv.seal).slice(0, 24)) + '…' : '') + '</div>'
+    + '<br>Données de caisse sécurisées et inaltérables.' + (inv.seal ? '<br>Sceau : ' + E(String(inv.seal).slice(0, 24)) + '…' : '') + '</div>'
     + '</div></div>';
 }
 function sendInvoiceEmail(toEmail, inv) {
@@ -2167,7 +2174,7 @@ function ktDeferredStatement(bId, ym){
   var stockHt = orders.every(function(x){ return x.ht != null; }) ? r2(orders.reduce(function(a, x){ return a + x.ht; }, 0)) : null;
   // Les redevances restent a part (onglet Royalties) : le releve ne porte que les stocks.
   var paid = ktDeferredPaidRec(bId, ym);
-  return { boutiqueId: bId, label: b.label || bId, ym: ym, mois: royMonthLabel(ym), orders: orders, stock: { count: orders.length, ht: stockHt, ttc: stockTtc, paid: paid }, totalTtc: stockTtc, resteTtc: paid ? 0 : stockTtc, closed: ym < royCurrentYm() };
+  return { boutiqueId: bId, label: b.label || bId, ym: ym, mois: royMonthLabel(ym), orders: orders, stock: { count: orders.length, ht: stockHt, ttc: stockTtc, paid: paid }, totalTtc: stockTtc, resteTtc: paid ? Math.max(0, r2(stockTtc - (Number(paid.ttc) || 0))) : stockTtc, closed: ym < royCurrentYm() };
 }
 
 /* ------------------ Factures de royalties : scellement + acces ------------------ */
@@ -2772,10 +2779,20 @@ function royAutoPreview(ym){
   });
 }
 
-const server = http.createServer(async (req, res) => {
+// KT_DURCI_20261210 : toute erreur d'une requete (y compris sur les routes publiques) est rattrapee ici —
+// une requete malformee ne doit JAMAIS arreter le serveur des caisses.
+const server = http.createServer((req, res) => {
+  ktHandleRequest(req, res).catch((e) => {
+    console.error('[requete] ' + req.method + ' ' + String(req.url || '').slice(0, 120) + ' -> ' + ((e && e.stack) || e));
+    try { if (!res.headersSent) send(res, 500, { error: 'Erreur interne' }); else res.end(); } catch (e2) {}
+  });
+});
+process.on('unhandledRejection', (e) => { console.error('[unhandledRejection] ' + ((e && e.stack) || e)); });
+process.on('uncaughtException', (e) => { console.error('[uncaughtException] ' + ((e && e.stack) || e)); });
+async function ktHandleRequest(req, res) {
   res._cors = corsFor(req);
   applySecurityHeaders(req, res);
-  const u = new URL(req.url, 'http://localhost');
+  let u; try { u = new URL(req.url, 'http://localhost'); } catch (e) { return send(res, 400, { error: 'Adresse invalide' }); }
   const path = u.pathname;
 
   if (req.method === 'OPTIONS') { res.writeHead(204, res._cors); return res.end(); }
@@ -2818,7 +2835,7 @@ const server = http.createServer(async (req, res) => {
       + '<div class="tot"><span>TOTAL</span><span>' + M(inv.total) + '</span></div>'
       + '<div class="rowt"><span>Règlement</span><span>' + E(inv.payment || 'Carte') + '</span></div>'
       + '<hr><div class="c muted">Merci de ta visite ! Conserve ce ticket.</div>'
-      + '<div class="muted" style="margin-top:6px;text-align:center">Caisse certifiée NF525 — données inaltérables.</div>'
+      + '<div class="muted" style="margin-top:6px;text-align:center">Données de caisse sécurisées et inaltérables.</div>'
       + (inv.seal ? '<div class="seal">Sceau : ' + E(String(inv.seal).slice(0, 32)) + '…</div>' : '')
       + '<button class="btn" onclick="window.print()">Imprimer le ticket</button>'
       + '</body></html>';
@@ -2847,7 +2864,14 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method === 'POST' && path === '/api/orders') {
     const body = await readJson(req);
-    const items = Array.isArray(body.items) ? body.items : [];
+    // KT_DURCI : lignes normalisees (quantite et prix numeriques, textes bornes) — rien de brut n'est stocke ni reaffiche.
+    const items = (Array.isArray(body.items) ? body.items : []).filter((it) => it && typeof it === 'object' && !Array.isArray(it)).slice(0, 200).map((it) => {
+      const o = Object.assign({}, it);
+      const q = Number(it.qty); o.qty = (Number.isFinite(q) && q > 0) ? Math.min(q, 100000) : 1;
+      const pr = Number(it.price); o.price = Number.isFinite(pr) ? pr : 0;
+      Object.keys(o).forEach((k) => { if (typeof o[k] === 'string') o[k] = o[k].slice(0, 300); });
+      return o;
+    });
     // Sous-total calcule a partir des lignes envoyees par la borne (prix * quantite).
     let brut = items.reduce((a, it) => a + (Number(it.price) || 0) * (Number(it.qty) || 1), 0);
     brut = Math.round(brut * 100) / 100;
@@ -3053,7 +3077,9 @@ const server = http.createServer(async (req, res) => {
     const gate = loginThrottle(req);
     if (gate.blocked) { res.setHeader('Retry-After', String(gate.retry)); return send(res, 429, { error: 'Trop de demandes. Réessaie dans ' + Math.ceil(gate.retry / 60) + ' min.' }); }
     const body = await readJson(req);
+    if (ktRateHit('forgot:' + gate.ip, 6, 60 * 60 * 1000)) { res.setHeader('Retry-After', '3600'); return send(res, 429, { error: 'Trop de demandes. Réessaie dans une heure.' }); }
     const acc = resolveAccountByIdent(body && body.identifier);
+    if (acc && ktRateHit('forgotacc:' + acc.uname, 4, 60 * 60 * 1000)) { res.setHeader('Retry-After', '3600'); return send(res, 429, { error: 'Trop de demandes. Réessaie dans une heure.' }); }
     let hint = null;
     if (acc && acc.email && ktValidEmail(acc.email)) {
       const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
@@ -3065,7 +3091,6 @@ const server = http.createServer(async (req, res) => {
       hint = maskEmail(acc.email);
       sendMail(acc.email, 'Code de réinitialisation KINGTOOLS', resetEmailHtml(code, who)).then(function (r) { if (!r.ok) console.error('Envoi code reinit echoue:', r.error || r.code); }, function () {});
     }
-    loginOk(gate.ip);
     return send(res, 200, { ok: true, sentHint: hint });   // hint = e-mail masque si un compte correspond ; null sinon
   }
 
@@ -3147,8 +3172,10 @@ const server = http.createServer(async (req, res) => {
   // ---- Resolution d'un code d'installation (PUBLIC) : un nouveau Pi tape son code -> recoit le jeton de sa boutique.
   if (req.method === 'GET' && path === '/api/pont/resolve') {
     const code = String(u.searchParams.get('code') || '').trim().toUpperCase().replace(/\s+/g, '');
+    const rk = 'pontcode:' + clientIp(req);
+    if (ktRateOver(rk, 8, 15 * 60 * 1000)) return send(res, 429, { ok: false, error: 'Trop d\'essais. Réessaie dans 15 minutes.' });
     const bId = boutiqueByInstallCode(code);
-    if (!bId) return send(res, 404, { ok: false, error: 'Code inconnu' });
+    if (!bId) { ktRateHit(rk, 8, 15 * 60 * 1000); return send(res, 404, { ok: false, error: 'Code inconnu' }); }
     return send(res, 200, { ok: true, boutiqueId: bId, label: (boutiques[bId].label || bId), token: pontTokenFor(bId) });
   }
 
@@ -5494,8 +5521,11 @@ const server = http.createServer(async (req, res) => {
       if (!o) return send(res, 404, { error: 'Commande introuvable' });
       if (user.role !== 'admin' && o.boutiqueId !== user.boutiqueId) return send(res, 403, { error: 'Accès refusé' });
       if (proBlockedFor(user)) return send(res, 403, Object.assign({ error: proBlockMessage(user) }, proBlockPayload(user)));
-      if (o.status !== 'attente') return send(res, 400, { error: 'Seule une commande non payée peut être annulée' });
+      // KT_OFFICIELLE : l'admin peut annuler une commande a paiement differe tant qu'elle n'est pas en preparation.
+      const deferredCancel = !!(o.deferredPay && o.status === 'envoyee' && user.role === 'admin');
+      if (o.status !== 'attente' && !deferredCancel) return send(res, 400, { error: o.deferredPay ? 'Cette commande est déjà en préparation : elle ne peut plus être annulée ici.' : 'Seule une commande non payée peut être annulée' });
       o.status = 'annulee'; o.canceledAt = Date.now();
+      if (deferredCancel && o.wooOrderId && proPushConfigured()) { try { await royWc('PUT', '/orders/' + Number(o.wooOrderId), { status: 'cancelled' }); o.wooStatus = 'cancelled'; } catch (e) { o.deferredWooError = 'Annulation kingbase à faire à la main : ' + String((e && e.message) || e).slice(0, 140); } }
       // RESTAURATION : une commande annulee rend ses quantites au stock grossiste.
       if (o.stockDebited) {
         const backIds = [];
@@ -5768,7 +5798,7 @@ const server = http.createServer(async (req, res) => {
   } catch (e) {
     return send(res, 400, { error: String(e.message || e) });
   }
-});
+}
 
 loadPersisted();
 if (!PG) {
